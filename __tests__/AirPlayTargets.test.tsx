@@ -4,7 +4,7 @@ import { loadCachedApps, saveCachedApps } from '../src/appletv/iconCache';
 import { appleTV } from '../src/appletv/client';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
-import { OtherDevices } from '../src/components/OtherDevices';
+import { DevicePicker } from '../src/components/DevicePicker';
 import { TransferSheet } from '../src/components/TransferSheet';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 
@@ -32,12 +32,13 @@ test('transfer failures map to readable messages', () => {
   expect(transferErrorMessage({ code: 'TRANSFER_UNSUPPORTED' })).toMatch(/isn't available yet/);
   expect(transferErrorMessage({ code: 'UNKNOWN_TARGET' })).toMatch(/isn't available anymore/);
   expect(transferErrorMessage({ code: 'ROUTING_TIMEOUT' })).toMatch(/didn't confirm/);
-  expect(transferErrorMessage(new Error('boom'))).toBe('boom');
+  expect(transferErrorMessage(new Error('The speaker is busy.'))).toBe('The speaker is busy.');
+  expect(transferErrorMessage(new Error('connect ECONNREFUSED 10.0.0.2'))).toBe('Could not move playback. Try again.');
 });
 
 test('display-only devices are listed and marked as not supported', async () => {
   let tree!: Renderer.ReactTestRenderer;
-  await act(async () => { tree = Renderer.create(<OtherDevices devices={[homepod]} />); });
+  await act(async () => { tree = Renderer.create(<DevicePicker devices={[homepod]} onPick={jest.fn()} />); });
   const json = JSON.stringify(tree.toJSON());
   expect(json).toContain('Kitchen HomePod');
   expect(json).toContain('Not supported yet');

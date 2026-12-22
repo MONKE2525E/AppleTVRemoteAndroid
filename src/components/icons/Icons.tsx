@@ -1,5 +1,5 @@
 import { VolumeOff } from 'lucide-react-native';
-import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { COLORS } from '../../animations/constants';
 
 export interface IconProps {
@@ -130,38 +130,6 @@ export function SkipIcon({
         d="M12.25 13.44v.74c0 1.9 1.31 1.82 1.44 1.82.14 0 1.44.09 1.44-1.82v-.74c0-1.9-1.31-1.82-1.44-1.82-.14 0-1.44-.09-1.44 1.82zm2.04-.12v.97c0 .77-.21 1.03-.59 1.03-.38 0-.6-.26-.6-1.03v-.97c0-.75.22-1.01.59-1.01.38 0 .6.27.6 1.01z"
         fill={color}
       />
-    </Svg>
-  );
-}
-
-/** SF Symbol-style `info.circle`. */
-export function InfoIcon({ size = DEFAULT_SIZE, color = COLORS.icon }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx="12" cy="12" r="9.15" stroke={color} strokeWidth={1.65} fill="none" />
-      <Circle cx="12" cy="7.55" r="1.2" fill={color} />
-      <Path d="M12 11v6.35" stroke={color} strokeWidth={2} strokeLinecap="round" />
-    </Svg>
-  );
-}
-
-/**
- * Captions control as on the Apple TV Remote: rounded balloon whose
- * bottom-left corner comes to a sharp speech-tail point, with bold "CC".
- */
-export function CaptionsIcon({ size = DEFAULT_SIZE, color = COLORS.icon }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path
-        d="M5.2 4h13.6c1.1 0 2 .9 2 2v7.8c0 1.1-.9 2-2 2H10.4L5.9 19.7c-.45.35-1.1.03-1.1-.55V15.8H5.2c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"
-        stroke={color}
-        strokeWidth={1.55}
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <SvgText x="12.1" y="12.6" fontSize={8.2} fontWeight="700" fill={color} textAnchor="middle">
-        CC
-      </SvgText>
     </Svg>
   );
 }

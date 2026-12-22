@@ -1,6 +1,6 @@
 /** Mirrors android/app/.../appletv/Bridging.kt -- keep both sides in sync by hand. */
 
-export type DeviceKind = 'apple_tv' | 'roku' | 'homepod' | 'airplay' | 'android_tv';
+export type DeviceKind = 'apple_tv' | 'roku' | 'homepod' | 'airplay' | 'android_tv' | 'fire_tv';
 
 export interface AppleTVDeviceInfo {
   id: string;
@@ -13,6 +13,16 @@ export interface AppleTVDeviceInfo {
   controllable?: boolean;
 }
 
+/** Why a connection or command failed. Older native builds send none. */
+export type FailureCode =
+  | 'UNREACHABLE'
+  | 'WRONG_NETWORK'
+  | 'ROKU_CONTROL_DISABLED'
+  | 'ROKU_CONTROL_LIMITED'
+  | 'STALE_PAIRING'
+  | 'VPN'
+  | 'OTHER';
+
 export type ConnectionState =
   | { state: 'disconnected' }
   | { state: 'connecting'; device: AppleTVDeviceInfo }
@@ -23,6 +33,7 @@ export type ConnectionState =
       reason: string;
       stalePairing: boolean;
       canWake: boolean;
+      code?: FailureCode;
     };
 
 export type PlaybackState = 'unknown' | 'playing' | 'paused' | 'stopped' | 'interrupted' | 'seeking';

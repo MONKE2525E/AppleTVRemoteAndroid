@@ -3,6 +3,7 @@ import { Keyboard, Modal, StyleSheet, Text, TextInput, View } from 'react-native
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { COLORS } from '../animations/constants';
 import { appleTV } from '../appletv/client';
+import { errorCode, failureMessage, isRokuControlCode } from '../appletv/deviceKinds';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { KeyboardIcon } from './icons/Icons';
 import { PressableScale } from './PressableScale';
@@ -44,7 +45,7 @@ export function TextEntryPrompt({ roku = false, rokuSessionId }: { roku?: boolea
   const { textInput } = useAppleTV();
   const [open, setOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const [rokuError, setRokuError] = useState(false);
+  const [rokuError, setRokuError] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const { send: sync, cancel: cancelSync } = useTextSync();
   // The TV re-reports the pre-send text after each of our own edits, so the
@@ -90,12 +91,16 @@ export function TextEntryPrompt({ roku = false, rokuSessionId }: { roku?: boolea
           }
           rokuSent.current = next.join('');
         }
-      } catch {
+      } catch (e) {
+        // Stop here: queued text must not be re-sent to a Roku that refused it.
         rokuPending.current = null;
         rokuClosing.current = false;
         if (rokuActive.current) {
           setFinishing(false);
-          setRokuError(true);
+          const code = errorCode(e);
+          setRokuError(isRokuControlCode(code)
+            ? `${failureMessage(code, null)} Turn on Control by mobile apps, then reopen the keyboard.`
+            : 'Text may be incomplete. Check your Roku before trying again.');
         }
       }
       rokuRunning.current = false;
@@ -159,7 +164,7 @@ export function TextEntryPrompt({ roku = false, rokuSessionId }: { roku?: boolea
   const show = () => {
     if (roku) {
       rokuSession.current++;
-      setRokuError(false);
+      setRokuError(null);
       setValue('');
       setOpen(true);
       return;
@@ -230,7 +235,7 @@ export function TextEntryPrompt({ roku = false, rokuSessionId }: { roku?: boolea
                 style={styles.input}
               />
             </View>
-            {rokuError && <Text style={styles.error}>Text may be incomplete. Check your Roku before trying again.</Text>}
+            {rokuError && <Text style={styles.error}>{rokuError}</Text>}
             <PressableScale onPress={close} accessibilityLabel="Done typing" style={styles.done}>
               <Text style={styles.doneText}>{finishing ? 'Sending…' : 'Done'}</Text>
             </PressableScale>

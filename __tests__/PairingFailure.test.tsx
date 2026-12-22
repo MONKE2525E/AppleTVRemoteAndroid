@@ -1,6 +1,5 @@
 import ReactTestRenderer from 'react-test-renderer';
 import { useState } from 'react';
-import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
 import { PairingScreen } from '../src/pairing/PairingScreen';
@@ -65,11 +64,11 @@ test('an unreachable TV can be skipped or forgotten instead of only retried', as
       <GestureHandlerRootView><PairingScreen devices={[]} connection={failed} /></GestureHandlerRootView>,
     );
   });
-  expect(texts(renderer)).toEqual(expect.arrayContaining(['Retry', 'Choose another TV', 'Forget Bedroom Roku']));
+  expect(texts(renderer)).toEqual(expect.arrayContaining(['Retry', 'Switch TV', 'Forget Bedroom Roku']));
 
-  await ReactTestRenderer.act(() => press(renderer, 'Choose another TV'));
+  await ReactTestRenderer.act(() => press(renderer, 'Switch TV'));
   expect(texts(renderer)).toEqual(
-    expect.arrayContaining(['Apple TVs and Roku TVs on your network', 'Back to Bedroom Roku']),
+    expect.arrayContaining(['Choose a device', 'Back to Bedroom Roku']),
   );
   expect(NativeAppleTV.disconnect).toHaveBeenCalledTimes(1);
   expect(NativeAppleTV.startDiscovery).toHaveBeenCalled();
@@ -92,11 +91,11 @@ test('choosing another TV waits for reconnect cancellation before showing the de
 
   let switching!: Promise<void>;
   await ReactTestRenderer.act(() => {
-    switching = press(renderer, 'Choose another TV') as Promise<void>;
+    switching = press(renderer, 'Switch TV') as Promise<void>;
   });
 
-  expect(texts(renderer)).toContain('Stopping reconnect…');
-  expect(texts(renderer)).not.toContain('Apple TVs and Roku TVs on your network');
+  expect(texts(renderer)).toContain('Stopping…');
+  expect(texts(renderer)).not.toContain('Choose a device');
   expect(NativeAppleTV.startDiscovery).toHaveBeenCalledTimes(discoveryCallsBefore);
 
   await ReactTestRenderer.act(async () => {
@@ -104,7 +103,7 @@ test('choosing another TV waits for reconnect cancellation before showing the de
     await switching;
   });
 
-  expect(texts(renderer)).toContain('Apple TVs and Roku TVs on your network');
+  expect(texts(renderer)).toContain('Choose a device');
   expect(NativeAppleTV.startDiscovery).toHaveBeenCalledTimes(discoveryCallsBefore + 1);
   await ReactTestRenderer.act(() => renderer.unmount());
 });
@@ -118,14 +117,14 @@ test('a failed disconnect leaves TV browsing unavailable and allows another atte
     );
   });
   const discoveryCallsBefore = jest.mocked(NativeAppleTV.startDiscovery).mock.calls.length;
-  await ReactTestRenderer.act(() => press(renderer, 'Choose another TV'));
+  await ReactTestRenderer.act(() => press(renderer, 'Switch TV'));
   expect(texts(renderer)).toContain('Service unavailable');
-  expect(texts(renderer)).not.toContain('Apple TVs and Roku TVs on your network');
+  expect(texts(renderer)).not.toContain('Choose a device');
   expect(NativeAppleTV.startDiscovery).toHaveBeenCalledTimes(discoveryCallsBefore);
-  const choose = renderer.root.find(node => node.props.accessibilityLabel === 'Choose another TV' && typeof node.props.onPress === 'function');
+  const choose = renderer.root.find(node => node.props.accessibilityLabel === 'Switch TV' && typeof node.props.onPress === 'function');
   expect(choose.props.disabled).toBe(false);
-  await ReactTestRenderer.act(() => press(renderer, 'Choose another TV'));
-  expect(texts(renderer)).toContain('Apple TVs and Roku TVs on your network');
+  await ReactTestRenderer.act(() => press(renderer, 'Switch TV'));
+  expect(texts(renderer)).toContain('Choose a device');
   await ReactTestRenderer.act(() => renderer.unmount());
 });
 
@@ -143,7 +142,7 @@ test('forgetting a failed noncurrent TV returns to browsing without offering to 
   await ReactTestRenderer.act(() => press(renderer, 'Forget Bedroom Roku'));
 
   expect(NativeAppleTV.forgetDevice).toHaveBeenCalledWith(roku.id);
-  expect(texts(renderer)).toEqual(expect.arrayContaining(['Apple TVs and Roku TVs on your network']));
+  expect(texts(renderer)).toEqual(expect.arrayContaining(['Choose a device']));
   expect(texts(renderer)).not.toContain('Back to Bedroom Roku');
   expect(appleTVStore.getSnapshot().connection).toEqual({ state: 'disconnected' });
   expect(appleTVStore.getSnapshot().devices).toEqual([otherTv]);
@@ -249,17 +248,3 @@ test('Add TV closes after PIN acceptance and shows the connection retry state', 
   await ReactTestRenderer.act(() => renderer.unmount());
 });
 
-
-test('discovery describes Fire TV support only on Android', async () => {
-  const platform = jest.replaceProperty(Platform, 'OS', 'android');
-  let renderer!: ReactTestRenderer.ReactTestRenderer;
-  try {
-    await ReactTestRenderer.act(() => {
-      renderer = ReactTestRenderer.create(<PairingScreen devices={[]} connection={{ state: 'disconnected' }} />);
-    });
-    expect(texts(renderer)).toContain('Apple TVs, Fire TVs and Roku TVs on your network');
-    await ReactTestRenderer.act(() => renderer.unmount());
-  } finally {
-    platform.restore();
-  }
-});
