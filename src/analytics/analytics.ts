@@ -52,9 +52,9 @@ export function loadConsent(): Promise<Consent> {
 }
 
 function knownDevices() {
-  const { devices, discovered, connection } = appleTVStore.getSnapshot();
+  const { devices, discovered, receivers, connection } = appleTVStore.getSnapshot();
   const current = 'device' in connection && connection.device ? [connection.device] : [];
-  return [...devices, ...discovered, ...current];
+  return [...devices, ...discovered, ...receivers, ...current];
 }
 
 function createSession(app: AppFacts): Session {

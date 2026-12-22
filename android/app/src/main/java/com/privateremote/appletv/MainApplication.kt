@@ -10,6 +10,7 @@ import com.privateremote.appletv.appletv.AppleTVPackage
 import com.privateremote.appletv.fold.FoldStatePackage
 import com.privateremote.appletv.haptics.HapticsPackage
 import com.privateremote.appletv.settings.AppSettingsPackage
+import com.privateremote.appletv.speakers.PhoneAudioPackage
 
 import com.privateremote.appletv.updates.AppUpdatesPackage
 import com.privateremote.appletv.updates.UpdateWorker
@@ -28,6 +29,7 @@ class MainApplication : Application(), ReactApplication {
           add(HapticsPackage())
           add(AppUpdatesPackage())
           add(AppSettingsPackage())
+          add(PhoneAudioPackage())
         },
     )
   }

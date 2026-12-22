@@ -12,6 +12,10 @@ export interface AppleTVDeviceInfo {
   kind?: DeviceKind;
   /** An AirPlay or Cast receiver that shows video, so it is a TV rather than a speaker. */
   hasScreen?: boolean;
+  /** Where sound goes. `port` belongs to the remote control, which an Apple TV keeps apart. */
+  airplayPort?: number;
+  /** False when it only speaks the original AirPlay. */
+  airPlay2?: boolean;
   /** Whether this phone holds credentials for it, so it can connect without a PIN. */
   paired?: boolean;
 }

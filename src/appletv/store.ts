@@ -11,6 +11,8 @@ import type {
 export interface AppleTVState {
   devices: AppleTVDeviceInfo[];
   discovered: AppleTVDeviceInfo[];
+  /** Everything on the network that can be sent sound. Here `paired` says whether it would accept it. */
+  receivers: AppleTVDeviceInfo[];
   connection: ConnectionState;
   playback: PlaybackInfo | null;
   artworkBase64: string | null;
@@ -58,6 +60,7 @@ export const FAKE_DISCOVERY_CATALOG: AppleTVDeviceInfo[] = [
 const emptyState: AppleTVState = {
   devices: [],
   discovered: [],
+  receivers: [],
   connection: { state: 'disconnected' },
   playback: null,
   artworkBase64: null,
@@ -70,6 +73,7 @@ const emptyState: AppleTVState = {
 const fakeState: AppleTVState = {
   devices: [FAKE_DEVICE],
   discovered: [],
+  receivers: [],
   connection: { state: 'connected', device: FAKE_DEVICE, airplayPaired: true },
   playback: {
     title: 'Severance',
@@ -121,7 +125,7 @@ class AppleTVStore {
   }
 
   setDevices(devices: AppleTVDeviceInfo[]) { this.set({ devices }); }
-  setDiscovered(discovered: AppleTVDeviceInfo[]) { this.set({ discovered }); }
+  setDiscovered(discovered: AppleTVDeviceInfo[], receivers: AppleTVDeviceInfo[] = []) { this.set({ discovered, receivers }); }
   setConnection(connection: ConnectionState) {
     if (connection.state === 'connected') {
       const devices = this.state.devices.some(d => d.id === connection.device.id)

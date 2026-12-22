@@ -1,7 +1,7 @@
 import { scrubString, type KnownDevice } from './scrub';
 
 /** Everything an event may carry. Anything not named here is dropped. */
-const OWN_PROPERTIES = ['kind', 'mode', 'enabled', 'permission', 'result', 'operation', 'source'];
+const OWN_PROPERTIES = ['kind', 'mode', 'enabled', 'permission', 'result', 'operation', 'source', 'system', 'speakers'];
 const EXCEPTION_PROPERTIES = ['$exception_list', '$exception_level', '$debug_images'];
 const EXCEPTION_KEYS = ['type', 'value', 'mechanism', 'module', 'thread_id', 'stacktrace'];
 const MECHANISM_KEYS = ['type', 'handled', 'synthetic', 'source', 'exception_id', 'parent_id'];

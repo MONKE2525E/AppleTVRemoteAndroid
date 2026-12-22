@@ -32,6 +32,10 @@ class DeviceDiscoveryTest {
         assertFalse(receiver("garbage").hasScreen)
         val homePod = deviceFromService("X", "1", 7000, "_airplay._tcp", mapOf("model" to "AudioAccessory5,1", "features" to "0x4A7FCA00,0x3C356BD0"))
         assertFalse(homePod.hasScreen)
+        assertTrue(homePod.airPlay2)
+        assertTrue(receiver("0x445F8A00,0x1C340").airPlay2)
+        assertFalse(receiver("0x5A7FFFF7,0xE").airPlay2)
+        assertFalse(receiver("garbage").airPlay2)
     }
 
     @Test fun listsATvOnceWhenItAlsoHasAirPlay() {

@@ -296,8 +296,8 @@ class AppleTVService : MediaSessionService() {
 
     /** Fans out every controller event to whoever is currently subscribed (e.g. AppleTVModule). */
     private val fanOutListener = object : AppleTVListener {
-        override fun onDevicesChanged(devices: List<AppleTvDevice>) {
-            subscribers.forEach { it.onDevicesChanged(devices) }
+        override fun onDevicesChanged(devices: List<AppleTvDevice>, receivers: List<AppleTvDevice>) {
+            subscribers.forEach { it.onDevicesChanged(devices, receivers) }
         }
         override fun onConnectionChanged(state: ConnectionState) {
             mainHandler.post {

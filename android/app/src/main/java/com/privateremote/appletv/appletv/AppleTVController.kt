@@ -97,18 +97,23 @@ class AppleTVController(
 
     private val devicesById = ConcurrentHashMap<String, AppleTvDevice>()
     @Volatile private var listedDevices = emptyList<AppleTvDevice>()
+    @Volatile private var receivers = emptyList<AppleTvDevice>()
 
     private fun publishDevices(devices: List<AppleTvDevice>) {
         val listed = withoutReceiverDuplicates(devices)
         listedDevices = listed
-        listener?.onDevicesChanged(listed)
+        receivers = devices.filter { it.kind in AUDIO_KINDS }
+        listener?.onDevicesChanged(listed, receivers)
     }
+
+    /** Apple TVs only take sound from a phone they were paired with for it. */
+    fun canSendAudio(device: AppleTvDevice): Boolean = device.kind != DeviceKind.APPLE_TV || store.isAirPlayPaired(device.credentialKey)
 
     fun isPaired(device: AppleTvDevice): Boolean = store.hasCredentials(device)
 
     /** Resends `paired` after stored credentials change. */
     private fun republishPairing(deviceKey: String) {
-        if (listedDevices.isNotEmpty()) publishDevices(listedDevices)
+        if (listedDevices.isNotEmpty()) listener?.onDevicesChanged(listedDevices, receivers)
         attempts.locked {
             val state = connectionState
             if (state is ConnectionState.Failed && state.device?.credentialKey == deviceKey) publishConnection(state)
@@ -1424,6 +1429,7 @@ class AppleTVController(
         /** Process-wide so a recreated service does not undo the user's cancel. */
         @Volatile var userCancelled = false
         const val TAG = "AppleTVController"
+        val AUDIO_KINDS = setOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY, DeviceKind.APPLE_TV, DeviceKind.CAST)
         const val DISCOVERY_TIMEOUT_MS = 10_000L
         // Ap2Session's own AIRPLAY_PORT constant is private; 7000 is the
         // fixed AirPlay control port and is what upstream's app module uses

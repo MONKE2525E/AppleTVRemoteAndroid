@@ -14,6 +14,8 @@ data class AppleTvDevice(
     val airplayPort: Int = 7000,
     /** An AirPlay or Cast receiver that shows video: a TV rather than a speaker. */
     val hasScreen: Boolean = false,
+    /** False for a receiver that only speaks the original AirPlay. */
+    val airPlay2: Boolean = true,
 ) {
     /**
      * Key used to store credentials for this device.
@@ -65,6 +67,12 @@ private fun airplayShowsVideo(features: String?): Boolean {
     return words[0] and 0x81L != 0L || (words.getOrElse(1) { 0L } and 0x20000L) != 0L
 }
 
+/** Feature bits only AirPlay 2 receivers have: unified media control (38) and its pairing (48). */
+private fun airplayIsVersion2(features: String?): Boolean {
+    val high = features?.split(',')?.getOrNull(1)?.trim()?.removePrefix("0x")?.toLongOrNull(16) ?: return false
+    return high and 0x10040L != 0L
+}
+
 /** Cast speakers and groups lack the video capability, bit 0 of `ca`. */
 private fun castShowsVideo(capabilities: String?): Boolean = capabilities?.toLongOrNull()?.let { it and 1L != 0L } ?: true
 
@@ -99,5 +107,6 @@ fun deviceFromService(name: String, address: String, port: Int, serviceType: Str
             DeviceKind.AIRPLAY -> airplayShowsVideo(attributes["features"])
             DeviceKind.CAST -> castShowsVideo(attributes["ca"])
             else -> false
-        })
+        },
+        airPlay2 = kind != DeviceKind.AIRPLAY || airplayIsVersion2(attributes["features"]))
 }

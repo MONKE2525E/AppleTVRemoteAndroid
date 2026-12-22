@@ -1,0 +1,26 @@
+import { deviceKind } from '../appletv/deviceKinds';
+import type { AppleTVDeviceInfo } from '../appletv/types';
+
+/** Speakers of different systems can't be kept in time with each other, so nothing ever mixes them. */
+export type SpeakerSystem = 'airplay' | 'cast';
+
+export const SYSTEM_NAMES: Record<SpeakerSystem, string> = { airplay: 'AirPlay', cast: 'Google Cast' };
+
+/** How a device takes sound, or null when it can't. */
+export function systemOf(device: AppleTVDeviceInfo): SpeakerSystem | null {
+  switch (deviceKind(device)) {
+    case 'cast': return 'cast';
+    case 'homepod': case 'airplay': case 'apple_tv': return 'airplay';
+    default: return null;
+  }
+}
+
+/** Everything that can play sound: what is on the network now, then saved devices that haven't answered yet. */
+export function speakersOf(system: SpeakerSystem, receivers: AppleTVDeviceInfo[], saved: AppleTVDeviceInfo[]): AppleTVDeviceInfo[] {
+  const found = new Set(receivers.map(device => device.id));
+  return [...receivers, ...saved.filter(device => !found.has(device.id))]
+    .filter(device => systemOf(device) === system)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export const audioPort = (device: AppleTVDeviceInfo) => (deviceKind(device) === 'cast' ? device.port : device.airplayPort ?? 7000);

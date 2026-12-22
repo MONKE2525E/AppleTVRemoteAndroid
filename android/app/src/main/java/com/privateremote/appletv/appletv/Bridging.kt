@@ -19,7 +19,9 @@ fun AppleTvDevice.toWritableMap(paired: Boolean): WritableMap = Arguments.create
     putString("model", model)
     putString("identifier", identifier)
     putString("kind", kind.wireValue)
+    putInt("airplayPort", airplayPort)
     putBoolean("hasScreen", hasScreen)
+    putBoolean("airPlay2", airPlay2)
     putBoolean("paired", paired)
 }
 
