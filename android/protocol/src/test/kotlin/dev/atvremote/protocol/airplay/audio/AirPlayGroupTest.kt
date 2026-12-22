@@ -110,6 +110,25 @@ class AirPlayGroupTest {
         assertEquals(setOf("a", "off"), group.states.value.keys)
     }
 
+    @Test fun aSlowSpeakerGetsTimeAndIsToldFromOneThatIsGone() = runBlocking {
+        val late = speaker().apply { setupTakes = 6_000 }
+        val stuck = speaker().apply { setupTakes = 60_000 }
+        group.start()
+        group.add(late.target("late"), 1.0)
+        group.add(stuck.target("stuck"), 1.0)
+        waitFor("late") { it is SpeakerState.Playing }
+        withTimeout(15_000) { group.states.first { (it["stuck"] as? SpeakerState.Lost)?.slow == true } }
+        assertIs<SpeakerState.Playing>(group.states.value["late"])
+    }
+
+    @Test fun leavingDoesNotWaitForAStuckSpeaker() = runBlocking {
+        val stuck = speaker().apply { setupTakes = 60_000 }
+        group.start()
+        group.add(stuck.target("stuck"), 1.0)
+        withTimeout(2_000) { while ("SETUP" !in stuck.requests) delay(10) }
+        withTimeout(1_000) { group.remove("stuck") }
+    }
+
     @Test fun missingPacketsAreSentAgain() = runBlocking {
         val a = speaker()
         group.start()
@@ -139,6 +158,7 @@ private class FakeSpeaker {
     val audio: MutableMap<Int, ByteArray> = java.util.Collections.synchronizedMap(LinkedHashMap())
     val resent = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
     @Volatile var sessions = 0
+    @Volatile var setupTakes = 0L
 
     class Sync(val frame: Int, val nanos: Long) {
         /** Undoes the plan: when frame zero of the RTP count would have been due. */
@@ -176,6 +196,7 @@ private class FakeSpeaker {
             val body = String(input.readNBytes(header("Content-Length")?.toInt() ?: 0))
             val method = head.takeWhile { it != ' ' }.toString()
             requests += method
+            if (method == "SETUP") Thread.sleep(setupTakes)
             if (method == "SET_PARAMETER") volumes += body
             val extra = if (method != "SETUP") "" else {
                 senderControl = Regex("control_port=(\\d+)").find(head)!!.groupValues[1].toInt()

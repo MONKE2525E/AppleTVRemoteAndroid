@@ -133,6 +133,7 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
                 val receiver = airplay.firstOrNull { it.address == device.address }
                 if (receiver == null) device else device.copy(
                     outputUid = receiver.outputUid, airplayPort = receiver.airplayPort,
+                    groupId = receiver.groupId, inSpeakerSet = receiver.inSpeakerSet,
                     kind = if (receiver.kind == DeviceKind.HOMEPOD) DeviceKind.HOMEPOD else device.kind,
                 )
             }

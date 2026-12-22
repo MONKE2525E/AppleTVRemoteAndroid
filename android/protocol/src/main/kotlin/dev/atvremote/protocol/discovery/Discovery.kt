@@ -16,6 +16,12 @@ data class AppleTvDevice(
     val hasScreen: Boolean = false,
     /** False for a receiver that only speaks the original AirPlay. */
     val airPlay2: Boolean = true,
+    /** The AirPlay group it is in now. */
+    val groupId: String? = null,
+    /** Paired with other speakers for good: a stereo pair or an Apple TV's home theater. */
+    val inSpeakerSet: Boolean = false,
+    /** The Apple TV this HomePod is a home theater speaker of. See [withHomeTheaters]. */
+    val playsThrough: String? = null,
 ) {
     /**
      * Key used to store credentials for this device.
@@ -85,6 +91,18 @@ fun withoutReceiverDuplicates(devices: List<AppleTvDevice>): List<AppleTvDevice>
     return devices.filterNot { (it.kind == DeviceKind.AIRPLAY || it.kind == DeviceKind.CAST && it.hasScreen) && it.address in tvs }
 }
 
+/**
+ * Marks the HomePods that are an Apple TV's home theater speakers. The Apple TV relays their
+ * traffic, which can take half a second each way, so sound has to go to the Apple TV instead.
+ */
+fun withHomeTheaters(devices: List<AppleTvDevice>): List<AppleTvDevice> {
+    val tvs = devices.filter { it.groupId != null && it.model?.startsWith("AppleTV") == true }.associateBy { it.groupId }
+    return devices.map { device ->
+        val tv = if (device.kind == DeviceKind.HOMEPOD && device.inSpeakerSet) tvs[device.groupId] else null
+        if (device.playsThrough == tv?.name) device else device.copy(playsThrough = tv?.name)
+    }
+}
+
 /** Parse the relevant DNS-SD TXT records without Android dependencies. */
 fun deviceFromService(name: String, address: String, port: Int, serviceType: String, txt: Map<String, String>): AppleTvDevice {
     val attributes = txt.mapKeys { it.key.lowercase() }
@@ -108,5 +126,7 @@ fun deviceFromService(name: String, address: String, port: Int, serviceType: Str
             DeviceKind.CAST -> castShowsVideo(attributes["ca"])
             else -> false
         },
-        airPlay2 = kind != DeviceKind.AIRPLAY || airplayIsVersion2(attributes["features"]))
+        airPlay2 = kind != DeviceKind.AIRPLAY || airplayIsVersion2(attributes["features"]),
+        groupId = attributes["gid"]?.ifBlank { null },
+        inSpeakerSet = !attributes["tsid"].isNullOrBlank())
 }

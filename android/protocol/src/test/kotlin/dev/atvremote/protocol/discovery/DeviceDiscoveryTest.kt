@@ -38,6 +38,20 @@ class DeviceDiscoveryTest {
         assertFalse(receiver("garbage").airPlay2)
     }
 
+    @Test fun marksTheSpeakersOfAHomeTheater() {
+        fun found(name: String, model: String, group: String?, set: String? = null) =
+            deviceFromService(name, name, 7000, "_airplay._tcp", listOfNotNull("model" to model, "deviceid" to name, group?.let { "gid" to it }, set?.let { "tsid" to it }).toMap())
+        val tv = found("TV", "AppleTV14,1", "g1")
+        val left = found("Left", "AudioAccessory5,1", "g1", "s1")
+        val stereo = found("Stereo", "AudioAccessory5,1", "g2", "s2")
+        // Playing along with the TV for now, which leaves it reachable on its own.
+        val guest = found("Guest", "AudioAccessory5,1", "g1")
+        val all = withHomeTheaters(listOf(left, tv, stereo, guest))
+        assertEquals(listOf("TV", null, null, null), all.map { it.playsThrough })
+        // The mark goes away with the TV.
+        assertEquals(listOf(null), withHomeTheaters(all.take(1)).map { it.playsThrough })
+    }
+
     @Test fun listsATvOnceWhenItAlsoHasAirPlay() {
         val roku = AppleTvDevice("Roku", "1.1.1.1", 8060, identifier = "roku:1")
         val sameTv = AppleTvDevice("Roku", "1.1.1.1", 7000, identifier = "a", kind = DeviceKind.AIRPLAY, hasScreen = true)

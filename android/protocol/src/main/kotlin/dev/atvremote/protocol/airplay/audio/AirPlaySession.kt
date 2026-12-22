@@ -7,7 +7,9 @@ import dev.atvremote.protocol.airplay.EventChannel
 import dev.atvremote.protocol.airplay.HttpResponse
 import dev.atvremote.protocol.audio.Speaker
 import dev.atvremote.protocol.audio.SpeakerSession
+import dev.atvremote.protocol.audio.SpeakerSlowException
 import dev.atvremote.protocol.hap.Credentials
+import dev.atvremote.protocol.hap.SessionKeyDeriver
 import dev.atvremote.protocol.plist.BinaryPlist
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -16,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.util.UUID
 
 /** Where to reach a speaker, and how. */
@@ -53,8 +56,18 @@ abstract class AirPlaySession internal constructor(protected val target: AirPlay
     override suspend fun open(volume: Double) {
         connection.connect()
         address = InetAddress.getByName(target.host)
+        // Getting ready includes comparing clocks a few times, which a slow network stretches.
+        connection.setReplyTimeout(SETUP_TIMEOUT_MILLIS)
         start(join())
         setVolume(volume)
+        connection.setReplyTimeout(REPLY_TIMEOUT_MILLIS)
+    }
+
+    /** Runs the steps after the speaker's first answers, so running out of time means slow and not absent. */
+    protected suspend fun <T> afterFirstAnswer(steps: suspend () -> T): T = try {
+        steps()
+    } catch (e: SocketTimeoutException) {
+        throw SpeakerSlowException(e)
     }
 
     internal abstract suspend fun start(at: StreamStart)
@@ -88,7 +101,14 @@ abstract class AirPlaySession internal constructor(protected val target: AirPlay
 
     protected abstract suspend fun teardown()
 
+    override fun interrupt() = close()
+
     override fun close() = connection.close()
+
+    private companion object {
+        const val SETUP_TIMEOUT_MILLIS = 15_000
+        const val REPLY_TIMEOUT_MILLIS = 5_000
+    }
 }
 
 /**
@@ -110,6 +130,10 @@ internal class AirPlay2Session(
     override suspend fun start(at: StreamStart) {
         val keys = if (target.credentials == null) AirPlayAuth.transient(connection)
         else AirPlayAuth.verify(connection, target.credentials)
+        afterFirstAnswer { startStream(at, keys) }
+    }
+
+    private suspend fun startStream(at: StreamStart, keys: SessionKeyDeriver) {
 
         val session = setup(
             linkedMapOf<Any?, Any?>(
@@ -222,6 +246,10 @@ internal class ClassicSession(target: AirPlaySpeaker, join: () -> StreamStart) :
             "a=fmtp:96 ${AirPlayFormat.FRAMES_PER_PACKET} 0 16 40 10 14 2 255 0 0 ${AirPlayFormat.SAMPLE_RATE}",
         ).joinToString("\r\n", postfix = "\r\n")
         request("ANNOUNCE", body = sdp.toByteArray(), contentType = "application/sdp").orFail("ANNOUNCE")
+        afterFirstAnswer { startStream(at) }
+    }
+
+    private suspend fun startStream(at: StreamStart) {
         val setup = request(
             "SETUP",
             mapOf(

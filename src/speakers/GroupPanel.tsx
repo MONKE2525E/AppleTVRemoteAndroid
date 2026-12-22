@@ -12,7 +12,7 @@ import { CheckMark, Row, Section, SegmentedRow } from '../ui/List';
 import { Page } from '../ui/Page';
 import { FONT, Text } from '../ui/Text';
 import { canJoin, deleteGroup, mixOf, newGroupId, saveGroup, toGroupSpeaker, type GroupSpeaker, type SpeakerGroup } from './groups';
-import { needsPairing, NEEDS_PAIRING, FIRST_VOLUME, stop, switchTo, usePhoneAudio } from './phoneAudio';
+import { FIRST_VOLUME, stop, switchTo, usePhoneAudio, whyNot } from './phoneAudio';
 import { speakersOf, SYSTEM_NAMES, type SpeakerSystem } from './receivers';
 
 let editing: SpeakerGroup | null = null;
@@ -102,18 +102,18 @@ export function GroupPanel({ onBack }: { onBack: () => void }) {
         <Section title={`${SYSTEM_NAMES[system]} speakers and TVs`}>
           {choices.map(device => {
             const on = members.some(speaker => speaker.id === device.id);
-            const locked = !on && needsPairing(device);
+            const problem = whyNot(device);
             const label = kindLabel(device);
             return (
               <Row
                 key={device.id}
                 title={device.name}
-                detail={locked ? NEEDS_PAIRING : alsoOther(device) ? `${label}, also in ${SYSTEM_NAMES[other]}` : label}
+                detail={problem ?? (alsoOther(device) ? `${label}, also in ${SYSTEM_NAMES[other]}` : label)}
                 leading={<DeviceIcon device={device} color={colors.onSurface} />}
                 trailing={<CheckMark on={on} />}
                 accessibilityRole="checkbox"
                 checked={on}
-                disabled={locked}
+                disabled={!on && problem !== null}
                 onPress={() => toggle(device)}
               />
             );

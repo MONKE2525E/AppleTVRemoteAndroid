@@ -3,6 +3,7 @@ import { NativeEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
+import { deleteGroup, saveGroup, toGroupSpeaker } from '../src/speakers/groups';
 import NativePhoneAudio from '../src/specs/NativePhoneAudio';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -104,6 +105,29 @@ describe('phone audio', () => {
     send(null);
     act(() => mockHandlers.phoneAudioEnded({ reason: 'taken' }));
     expect(text()).toContain('something else started playing');
+  });
+
+  test('sends you to the Apple TV for its home theater speakers', async () => {
+    const left = device({ id: 'l', name: 'Left', kind: 'homepod', playsThrough: 'TV' });
+    const right = device({ id: 'r', name: 'Right', kind: 'homepod', playsThrough: 'TV' });
+    act(() => appleTVStore.setDiscovered([], [device({}), left, right]));
+    await act(async () => {
+      await saveGroup({ id: 'g1', name: 'Theater', system: 'airplay', volume: 1, speakers: [toGroupSpeaker(left), toGroupSpeaker(right)] });
+      await saveGroup({ id: 'g2', name: 'Downstairs', system: 'airplay', volume: 1, speakers: [toGroupSpeaker(left), toGroupSpeaker(device({}))] });
+    });
+    expect(button('Left, Plays through TV. Choose that instead')).toBeUndefined();
+    expect(button('Theater, Plays through TV. Choose that instead').props.disabled).toBe(true);
+    // The rest of a group still plays.
+    await press('Downstairs, AirPlay: Kitchen');
+    expect(native.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'g2', speakers: [expect.objectContaining({ id: 'a' })] }));
+    await act(async () => { await deleteGroup('g1'); await deleteGroup('g2'); });
+  });
+
+  test('tells a slow speaker from one that is gone', () => {
+    const playing = { id: 'a', name: 'Kitchen', system: 'airplay', volume: 0.3, onPhone: false, sound: 'quiet', speakers: [{ id: 'a', volume: 1, state: 'slow' }] };
+    send(playing);
+    expect(text()).toContain('Too slow to play');
+    expect(text()).not.toContain("Can't reach it");
   });
 
   test('says which speaker of a group has a problem and sets each volume', async () => {

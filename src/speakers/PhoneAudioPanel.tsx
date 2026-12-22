@@ -15,8 +15,8 @@ import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { Text } from '../ui/Text';
 import { setEditing } from './GroupPanel';
-import { useGroups, type SpeakerGroup } from './groups';
-import { answerExplanation, needsPairing, NEEDS_PAIRING, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
+import { homeTheaterSpeakers, useGroups, type SpeakerGroup } from './groups';
+import { answerExplanation, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, whyNot, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
 import { SYSTEM_NAMES, speakersOf, type SpeakerSystem } from './receivers';
 
 const NOTICES: Record<Notice, string> = {
@@ -59,14 +59,18 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
       <Section title="Groups">
         {groups.map(group => {
           const selected = state?.id === group.id;
+          const elsewhere = homeTheaterSpeakers(group, receivers);
+          const noneLeft = elsewhere.length === group.speakers.length;
           return (
             <Row
               key={group.id}
               title={group.name}
-              detail={`${SYSTEM_NAMES[group.system]}: ${group.speakers.map(speaker => speaker.name).join(', ')}`}
+              detail={noneLeft
+                ? `Plays through ${elsewhere[0].playsThrough}. Choose that instead`
+                : `${SYSTEM_NAMES[group.system]}: ${group.speakers.filter(({ id }) => !elsewhere.some(device => device.id === id)).map(speaker => speaker.name).join(', ')}`}
               leading={<Icon name="speaker_group" color={selected ? 'onPrimaryContainer' : 'onSurface'} />}
               selected={selected}
-              disabled={starting !== null}
+              disabled={noneLeft || starting !== null}
               trailing={starting === group.id ? <Spinner size={20} /> : (
                 <RoundButton icon="edit" size={44} fill={null} color={selected ? 'onPrimaryContainer' : 'onSurfaceVariant'} accessibilityLabel={`Edit ${group.name}`} onPress={() => edit(group)} />
               )}
@@ -81,17 +85,17 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
         <Section key={system} title={SYSTEM_NAMES[system]}>
           {speakers.map(device => {
             const selected = state?.id === device.id;
-            const locked = needsPairing(device);
+            const problem = whyNot(device);
             return (
               <Row
                 key={device.id}
                 title={device.name}
-                detail={locked ? NEEDS_PAIRING : kindLabel(device)}
+                detail={problem ?? kindLabel(device)}
                 leading={<DeviceIcon device={device} color={selected ? colors.onPrimaryContainer : colors.onSurface} />}
                 selected={selected}
-                disabled={locked || starting !== null}
+                disabled={problem !== null || starting !== null}
                 trailing={starting === device.id ? <Spinner size={20} /> : selected ? <Icon name="check" color="onPrimaryContainer" /> : undefined}
-                onPress={locked || selected ? undefined : () => void playOn(device)}
+                onPress={problem || selected ? undefined : () => void playOn(device)}
               />
             );
           })}
@@ -124,6 +128,7 @@ const SPEAKER_STATUS: Record<SpeakerState, string | null> = {
   playing: null,
   connecting: 'Connecting…',
   lost: "Can't reach it. Trying again…",
+  slow: 'Too slow to play. Trying again…',
   taken: 'Playing something else',
 };
 

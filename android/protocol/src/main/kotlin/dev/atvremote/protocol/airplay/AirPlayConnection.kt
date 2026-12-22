@@ -51,6 +51,11 @@ class AirPlayConnection(private val host: String, private val port: Int) {
     /** URI used for RTSP-style session requests. */
     val sessionUri: String get() = "rtsp://$localIp/$sessionId"
 
+    /** How long to wait for an answer. */
+    fun setReplyTimeout(millis: Int) {
+        socket?.soTimeout = millis
+    }
+
     suspend fun connect(timeoutMs: Int = 5000) = withContext(Dispatchers.IO) {
         val s = Socket()
         s.tcpNoDelay = true

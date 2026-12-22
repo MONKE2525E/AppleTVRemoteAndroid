@@ -40,15 +40,20 @@ export function toGroupSpeaker({ id, name, address, port, model, identifier, kin
   return { id, name, address, port, model, identifier, kind, hasScreen, airplayPort, airPlay2, volume };
 }
 
+/** Those that are an Apple TV's home theater speakers now, so can't play in a group. */
+export const homeTheaterSpeakers = (group: SpeakerGroup, receivers: AppleTVDeviceInfo[]) =>
+  group.speakers.flatMap(({ id }) => receivers.filter(device => device.id === id && device.playsThrough));
+
 /** Uses the addresses the network reports now. Saved ones may be old. */
 export function mixOf(group: SpeakerGroup, receivers: AppleTVDeviceInfo[]): Mix {
+  const elsewhere = new Set(homeTheaterSpeakers(group, receivers).map(device => device.id));
   return {
     id: group.id,
     name: group.name,
     system: group.system,
     volume: group.volume,
     speakers: group.speakers
-      .filter(speaker => systemOf(speaker) === group.system)
+      .filter(speaker => systemOf(speaker) === group.system && !elsewhere.has(speaker.id))
       .map(speaker => mixSpeaker(receivers.find(device => device.id === speaker.id) ?? speaker, speaker.volume)),
   };
 }

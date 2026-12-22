@@ -16,6 +16,7 @@ import dev.atvremote.protocol.companion.ProtocolException
 import dev.atvremote.protocol.companion.TouchPhase
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.discovery.withHomeTheaters
 import dev.atvremote.protocol.discovery.withoutReceiverDuplicates
 import dev.atvremote.protocol.googletv.GoogleTvAuthenticationException
 import dev.atvremote.protocol.googletv.GoogleTvIdentity
@@ -99,7 +100,8 @@ class AppleTVController(
     @Volatile private var listedDevices = emptyList<AppleTvDevice>()
     @Volatile private var receivers = emptyList<AppleTvDevice>()
 
-    private fun publishDevices(devices: List<AppleTvDevice>) {
+    private fun publishDevices(found: List<AppleTvDevice>) {
+        val devices = withHomeTheaters(found)
         val listed = withoutReceiverDuplicates(devices)
         listedDevices = listed
         receivers = devices.filter { it.kind in AUDIO_KINDS }
