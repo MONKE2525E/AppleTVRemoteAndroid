@@ -142,6 +142,8 @@ class AppleTVController(
     private var airplayConnection: AirPlayConnection? = null
     private var airplayPairing: AirPlayAuth.AirPlayPairing? = null
     private var airplayPairingDevice: AppleTvDevice? = null
+    /** False when the code was asked for sound, which leaves the remote where it is. */
+    private var connectAfterAirPlayPairing = false
 
     // ---------------------------------------------------------- diagnostics
     @Volatile private var reconnectCount = 0
@@ -286,7 +288,9 @@ class AppleTVController(
             return
         }
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
-            startAirPlayPairing(deviceId); return
+            startAirPlayPairing(deviceId)
+            connectAfterAirPlayPairing = true
+            return
         }
         Log.i(TAG, "startPairing ${device.name} ${device.address}:${device.port} id=$deviceId")
         stopDiscovery()
@@ -402,10 +406,12 @@ class AppleTVController(
         }
         store.saveAirPlay(device.credentialKey, credentials)
         republishPairing(device.credentialKey)
+        val connects = connectAfterAirPlayPairing
         closeAirPlayPairing()
-        if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
+        val connected = (connectionState as? ConnectionState.Connected)?.device
+        if (connects) {
             connect(device.credentialKey)
-        } else {
+        } else if (device.kind == DeviceKind.APPLE_TV && connected?.credentialKey == device.credentialKey) {
             startNowPlaying(device)
             publishConnection(ConnectionState.Connected(device, true))
         }
@@ -417,6 +423,7 @@ class AppleTVController(
         airplayConnection = null
         airplayPairing = null
         airplayPairingDevice = null
+        connectAfterAirPlayPairing = false
     }
 
     private fun connectionFailure(error: Exception): Exception =

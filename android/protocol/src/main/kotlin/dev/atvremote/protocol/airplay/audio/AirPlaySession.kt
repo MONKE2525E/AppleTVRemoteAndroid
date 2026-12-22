@@ -6,9 +6,12 @@ import dev.atvremote.protocol.airplay.AirPlayConnection
 import dev.atvremote.protocol.airplay.EventChannel
 import dev.atvremote.protocol.airplay.HttpResponse
 import dev.atvremote.protocol.audio.Speaker
+import dev.atvremote.protocol.audio.SpeakerLockedException
 import dev.atvremote.protocol.audio.SpeakerSession
 import dev.atvremote.protocol.audio.SpeakerSlowException
 import dev.atvremote.protocol.hap.Credentials
+import dev.atvremote.protocol.hap.HapCodeRequiredException
+import dev.atvremote.protocol.hap.HapException
 import dev.atvremote.protocol.hap.SessionKeyDeriver
 import dev.atvremote.protocol.plist.BinaryPlist
 import kotlinx.coroutines.CoroutineScope
@@ -128,13 +131,21 @@ internal class AirPlay2Session(
     private var events: EventChannel? = null
 
     override suspend fun start(at: StreamStart) {
-        val keys = if (target.credentials == null) AirPlayAuth.transient(connection)
-        else AirPlayAuth.verify(connection, target.credentials)
+        val keys = signIn()
         afterFirstAnswer { startStream(at, keys) }
     }
 
-    private suspend fun startStream(at: StreamStart, keys: SessionKeyDeriver) {
+    private suspend fun signIn(): SessionKeyDeriver {
+        val credentials = target.credentials
+        return try {
+            if (credentials == null) AirPlayAuth.transient(connection) else AirPlayAuth.verify(connection, credentials)
+        } catch (e: HapException) {
+            // A pairing it no longer accepts was removed on its side, so it needs a new code too.
+            throw if (credentials != null || e is HapCodeRequiredException) SpeakerLockedException(e) else e
+        }
+    }
 
+    private suspend fun startStream(at: StreamStart, keys: SessionKeyDeriver) {
         val session = setup(
             linkedMapOf<Any?, Any?>(
                 "deviceID" to DEVICE_ID,

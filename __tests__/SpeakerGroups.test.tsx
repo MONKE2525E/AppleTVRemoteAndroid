@@ -46,6 +46,12 @@ describe('groups', () => {
     ]);
   });
 
+  test("don't take a paired remote for permission to play sound", () => {
+    const tv = device({ id: 'tv', kind: 'apple_tv', paired: true });
+    expect(speakersOf('airplay', [], [tv])[0].paired).toBeUndefined();
+    expect(speakersOf('airplay', [{ ...tv, paired: false }], [tv])[0].paired).toBe(false);
+  });
+
   test('list a speaker once when it is both found and saved', () => {
     expect(speakersOf('airplay', [kitchen], [kitchen, shelf, shelf]).map(speaker => speaker.id)).toEqual(['b', 'a']);
   });

@@ -305,7 +305,8 @@ it suits music and not video.
   and Stop. Stopping also pauses the music, so it doesn't carry on out loud.
 - An app can refuse to share its sound. Android then hands over silence without saying
   so. After 4 seconds of silence while something is playing, the app says that this is why.
-- An Apple TV has to be paired for playback details first.
+- An Apple TV asks for its AirPlay code the first time. This is a separate code from the
+  one for the remote.
 - HomePods set up as an Apple TV's home theater speakers can't be picked. Their traffic
   goes through the Apple TV and is too slow to play directly. Choose the Apple TV instead.
 

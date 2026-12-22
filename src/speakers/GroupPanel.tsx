@@ -12,7 +12,8 @@ import { CheckMark, Row, Section, SegmentedRow } from '../ui/List';
 import { Page } from '../ui/Page';
 import { FONT, Text } from '../ui/Text';
 import { canJoin, deleteGroup, mixOf, newGroupId, saveGroup, toGroupSpeaker, type GroupSpeaker, type SpeakerGroup } from './groups';
-import { FIRST_VOLUME, stop, switchTo, usePhoneAudio, whyNot } from './phoneAudio';
+import { FIRST_VOLUME, stop, switchTo, needsCode, usePhoneAudio, whyNot } from './phoneAudio';
+import { SoundCode } from './SoundCode';
 import { speakersOf, SYSTEM_NAMES, type SpeakerSystem } from './receivers';
 
 let editing: SpeakerGroup | null = null;
@@ -32,6 +33,8 @@ export function GroupPanel({ onBack }: { onBack: () => void }) {
   const system = chosen ?? (speakersOf('airplay', receivers, devices).length < 2 && speakersOf('cast', receivers, devices).length > 1 ? 'cast' : 'airplay');
   // One choice for each system, so looking at the other one loses nothing. Only the shown one is saved.
   const [picked, setPicked] = useState<Record<SpeakerSystem, GroupSpeaker[]>>({ airplay: [], cast: [], ...(group ? { [group.system]: group.speakers } : null) });
+  /** The TV whose code is being asked for. It joins once that worked. */
+  const [pairing, setPairing] = useState<AppleTVDeviceInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -114,7 +117,7 @@ export function GroupPanel({ onBack }: { onBack: () => void }) {
                 accessibilityRole="checkbox"
                 checked={on}
                 disabled={!on && problem !== null}
-                onPress={() => toggle(device)}
+                onPress={() => { if (!on && needsCode(device)) setPairing(device); else toggle(device); }}
               />
             );
           })}
@@ -131,6 +134,7 @@ export function GroupPanel({ onBack }: { onBack: () => void }) {
           <Row icon="delete" title="Delete group" danger onPress={() => setDeleting(true)} />
         </Section>
       ) : null}
+      <SoundCode device={pairing} onClose={() => setPairing(null)} onPaired={toggle} />
       <Dialog
         visible={deleting}
         onClose={() => setDeleting(false)}

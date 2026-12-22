@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { kindLabel } from '../appletv/deviceKinds';
+import { deviceKind, kindLabel } from '../appletv/deviceKinds';
+import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { NearbyPermissionCard } from '../components/NearbyPermissionCard';
@@ -16,7 +17,8 @@ import { Spinner } from '../ui/Spinner';
 import { Text } from '../ui/Text';
 import { setEditing } from './GroupPanel';
 import { homeTheaterSpeakers, useGroups, type SpeakerGroup } from './groups';
-import { answerExplanation, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, whyNot, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
+import { answerExplanation, needsCode, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, whyNot, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
+import { SoundCode } from './SoundCode';
 import { SYSTEM_NAMES, speakersOf, type SpeakerSystem } from './receivers';
 
 const NOTICES: Record<Notice, string> = {
@@ -32,6 +34,8 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
   const colors = useColors();
   const { devices, receivers, commands } = useAppleTV();
   const { state, starting, notice, explaining } = usePhoneAudio();
+  /** The TV whose code is being asked for. It plays once that worked. */
+  const [pairing, setPairing] = useState<AppleTVDeviceInfo | null>(null);
 
   useEffect(() => {
     commands.startDiscovery();
@@ -47,13 +51,23 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
   const nameOf = (id: string) =>
     (groups.find(group => group.id === state?.id)?.speakers.find(speaker => speaker.id === id) ?? known.find(device => device.id === id))?.name ?? 'Speaker';
 
+  // A HomePod has no screen to show a code on.
+  const enterCode = (id: string) => {
+    const device = known.find(each => each.id === id);
+    return device && deviceKind(device) !== 'homepod' ? () => setPairing(device) : undefined;
+  };
+  const paired = (device: AppleTVDeviceInfo) => {
+    if (state?.speakers.some(speaker => speaker.id === device.id)) retry(device.id);
+    else void playOn(device);
+  };
+
   const lists = (['airplay', 'cast'] as SpeakerSystem[])
     .map(system => ({ system, speakers: speakersOf(system, receivers, devices) }))
     .filter(list => list.speakers.length > 0);
 
   return (
     <Page title="Phone audio" onBack={onBack}>
-      {state ? <NowSending state={state} nameOf={nameOf} /> : null}
+      {state ? <NowSending state={state} nameOf={nameOf} onEnterCode={enterCode} /> : null}
       {notice ? <Text color="error" accessibilityLiveRegion="polite" style={styles.notice}>{NOTICES[notice]}</Text> : null}
       <NearbyPermissionCard onGranted={() => { commands.stopDiscovery(); commands.startDiscovery(); }} />
       <Section title="Groups">
@@ -90,12 +104,12 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
               <Row
                 key={device.id}
                 title={device.name}
-                detail={problem ?? kindLabel(device)}
+                detail={problem ?? (needsCode(device) ? `${kindLabel(device)}, asks for a code first` : kindLabel(device))}
                 leading={<DeviceIcon device={device} color={selected ? colors.onPrimaryContainer : colors.onSurface} />}
                 selected={selected}
                 disabled={problem !== null || starting !== null}
                 trailing={starting === device.id ? <Spinner size={20} /> : selected ? <Icon name="check" color="onPrimaryContainer" /> : undefined}
-                onPress={problem || selected ? undefined : () => void playOn(device)}
+                onPress={problem || selected ? undefined : () => { if (needsCode(device)) setPairing(device); else void playOn(device); }}
               />
             );
           })}
@@ -104,6 +118,7 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
       <Text variant="small" color="onSurfaceVariant" style={styles.note}>
         Speakers play up to 2 seconds behind your phone. That's fine for music, but not for video.
       </Text>
+      <SoundCode device={pairing} onClose={() => setPairing(null)} onPaired={paired} />
       <Dialog
         visible={explaining !== null}
         onClose={() => answerExplanation(false)}
@@ -129,6 +144,7 @@ const SPEAKER_STATUS: Record<SpeakerState, string | null> = {
   connecting: 'Connecting…',
   lost: "Can't reach it. Trying again…",
   slow: 'Too slow to play. Trying again…',
+  locked: "Won't take sound from this phone yet",
   taken: 'Playing something else',
 };
 
@@ -140,10 +156,19 @@ function statusOf({ speakers, sound }: PhoneAudioState): string {
   return sound === 'quiet' ? 'Play something on your phone' : "Playing your phone's sound";
 }
 
-function NowSending({ state, nameOf }: { state: PhoneAudioState; nameOf: (id: string) => string }) {
+interface NowSendingProps {
+  state: PhoneAudioState;
+  nameOf: (id: string) => string;
+  /** Asks for a speaker's code, when it can show one. */
+  onEnterCode: (id: string) => (() => void) | undefined;
+}
+
+function NowSending({ state, nameOf, onEnterCode }: NowSendingProps) {
   const styles = useStyles(makeStyles);
   const { speakers, volume } = state;
   const only = speakers.length === 1 ? speakers[0] : null;
+  const codeFor = (speaker: PhoneAudioState['speakers'][number]) => (speaker.state === 'locked' ? onEnterCode(speaker.id) : undefined);
+  const onlyCode = only ? codeFor(only) : undefined;
   return (
     <>
       <View style={styles.card}>
@@ -153,6 +178,7 @@ function NowSending({ state, nameOf }: { state: PhoneAudioState; nameOf: (id: st
         {only ? null : speakers.map(speaker => {
           const name = nameOf(speaker.id);
           const status = SPEAKER_STATUS[speaker.state];
+          const code = codeFor(speaker);
           return (
             <View key={speaker.id} style={styles.speaker}>
               <View style={styles.speakerText}>
@@ -161,6 +187,8 @@ function NowSending({ state, nameOf }: { state: PhoneAudioState; nameOf: (id: st
               </View>
               {speaker.state === 'taken' ? (
                 <Button small kind="tonal" label="Play here again" accessibilityLabel={`Play on ${name} again`} onPress={() => retry(speaker.id)} />
+              ) : code ? (
+                <Button small kind="tonal" label="Enter code" accessibilityLabel={`Enter the code for ${name}`} onPress={code} />
               ) : (
                 <VolumeSlider small volume={speaker.volume} muted={speaker.volume === 0} onChange={level => setSpeakerVolume(speaker.id, level)} label={`${name} volume`} />
               )}
@@ -169,6 +197,7 @@ function NowSending({ state, nameOf }: { state: PhoneAudioState; nameOf: (id: st
         })}
         <View style={styles.buttons}>
           {only?.state === 'taken' ? <Button label="Play here again" kind="tonal" onPress={() => retry(only.id)} style={styles.action} /> : null}
+          {onlyCode ? <Button label="Enter code" kind="tonal" onPress={onlyCode} style={styles.action} /> : null}
           <Button label="Stop" kind="filled" onPress={stop} style={styles.action} />
         </View>
       </View>

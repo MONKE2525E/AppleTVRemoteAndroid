@@ -44,6 +44,9 @@ interface SpeakerSession {
 /** Playing was ended at the speaker, or something else was started on it. */
 class SpeakerTakenException : IOException("The speaker was stopped or is playing something else")
 
+/** The speaker has to be paired with a code before it plays. */
+class SpeakerLockedException(cause: Throwable) : IOException("The speaker wants a code first", cause)
+
 /** The speaker answered, then took too long to get ready. */
 class SpeakerSlowException(cause: Throwable) : IOException("The speaker takes too long to answer", cause)
 
@@ -168,6 +171,7 @@ abstract class SpeakerGroup<T : Speaker, S : SpeakerSession>(
                 member.session = null
                 session.close()
                 if (e is SpeakerTakenException) return setState(id, SpeakerState.Taken)
+                if (e is SpeakerLockedException) return setState(id, SpeakerState.Locked)
                 Log.d { "speaker lost: $e" }
                 setState(id, SpeakerState.Lost(e.message ?: e.javaClass.simpleName, slow = e is SpeakerSlowException))
             }

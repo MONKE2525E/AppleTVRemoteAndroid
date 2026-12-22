@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
 import { deleteGroup, saveGroup, toGroupSpeaker } from '../src/speakers/groups';
+import NativeAppleTV from '../src/specs/NativeAppleTV';
 import NativePhoneAudio from '../src/specs/NativePhoneAudio';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -66,8 +67,6 @@ describe('phone audio', () => {
     expect(shown.indexOf('AirPlay"')).toBeLessThan(shown.indexOf('Kitchen'));
     expect(shown).toContain('Google Cast');
     expect(shown).not.toContain('Roku');
-    // Not paired for sound, so it can't be picked.
-    expect(button('Bedroom, Connect to it and choose Set up playback first')).toBeUndefined();
   });
 
   test('sends to the sound port of an Apple TV, quietly the first time', async () => {
@@ -75,6 +74,37 @@ describe('phone audio', () => {
     expect(native.start).toHaveBeenCalledWith(expect.objectContaining({
       system: 'airplay', volume: 0.3, speakers: [expect.objectContaining({ id: 'tv', port: 7001, volume: 1 })],
     }));
+  });
+
+  const enterCode = async () => {
+    act(() => tree.root.findByProps({ accessibilityLabel: 'AirPlay pairing code' }).props.onChangeText('1234'));
+    await press('Pair');
+  };
+
+  test('asks an Apple TV for its code first, then plays', async () => {
+    await press('Bedroom, Apple TV, asks for a code first');
+    expect(NativeAppleTV.startAirPlayPairing).toHaveBeenCalledWith('locked');
+    expect(native.start).not.toHaveBeenCalled();
+    await enterCode();
+    expect(NativeAppleTV.submitAirPlayPin).toHaveBeenCalledWith('locked', '1234');
+    expect(native.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'locked' }));
+  });
+
+  test('does not play when the code is refused', async () => {
+    jest.mocked(NativeAppleTV.submitAirPlayPin).mockRejectedValueOnce(new Error('Incorrect PIN'));
+    await press('Bedroom, Apple TV, asks for a code first');
+    await enterCode();
+    expect(native.start).not.toHaveBeenCalled();
+    expect(button('Try again')).toBeDefined();
+  });
+
+  test('takes the code of a TV that refuses while playing, and goes on', async () => {
+    send({ id: 'tv', name: 'Den', system: 'airplay', volume: 0.3, onPhone: false, sound: 'quiet', speakers: [{ id: 'tv', volume: 1, state: 'locked' }] });
+    expect(text()).toContain("Won't take sound from this phone yet");
+    await press('Enter code');
+    await enterCode();
+    expect(native.retry).toHaveBeenCalledWith('tv');
+    expect(native.start).not.toHaveBeenCalled();
   });
 
   test('explains the prompts before Android shows them', async () => {

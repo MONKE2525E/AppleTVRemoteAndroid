@@ -159,7 +159,11 @@ class PhoneAudioService : Service() {
         }
         val discovery = AndroidDeviceDiscovery(this)
         val player = MixPlayer(scope, mix, output, find = { discovery.scan(SEARCH_MILLIS) }, onEnd = {
-            stop(if (it == MixEnd.TAKEN) PhoneAudioEnd.TAKEN else PhoneAudioEnd.LOST)
+            stop(when (it) {
+                MixEnd.TAKEN -> PhoneAudioEnd.TAKEN
+                MixEnd.LOST -> PhoneAudioEnd.LOST
+                MixEnd.LOCKED -> null
+            })
         })
         sound.value = Sound.QUIET
         val capture = PhoneCapture(requireNotNull(projection), feed.sampleRate, audio,

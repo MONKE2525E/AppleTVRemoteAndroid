@@ -102,6 +102,7 @@ class PhoneAudioModule(context: ReactApplicationContext) : NativePhoneAudioSpec(
                     putString("state", when (val state = speakers[speaker.id]) {
                         SpeakerState.Playing -> "playing"
                         SpeakerState.Taken -> "taken"
+                        SpeakerState.Locked -> "locked"
                         is SpeakerState.Lost -> if (state.slow) "slow" else "lost"
                         SpeakerState.Connecting, null -> "connecting"
                     })
