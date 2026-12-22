@@ -93,6 +93,7 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
 - [ ] Companion Link pairing (PIN entry) succeeds and connects
 - [ ] AirPlay pairing for now-playing metadata (if prompted) succeeds
 - [ ] Touchpad feels like the physical Siri Remote's touch surface (not 4-way swipe)
+- [ ] The apps drawer opens with a swipe up from anywhere along the bottom of the touchpad, and closes with a flick down from anywhere on it
 - [ ] Holding rewind or fast forward opens the spin ring, and each turn skips the time it shows
 - [ ] Fold/unfold while connected preserves the connection and app state
 - [ ] Split-screen and rapid resize don't clip controls or place them under the hinge

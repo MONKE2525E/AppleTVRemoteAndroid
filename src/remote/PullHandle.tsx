@@ -6,15 +6,21 @@ import { Icon } from '../ui/Icon';
 import { SHEET_COMMIT, SHEET_FLICK } from '../ui/motion';
 import { settleSheet, type SheetMotion } from '../ui/Sheet';
 
-interface PullHandleProps {
+export interface Pull {
   motion: SheetMotion;
   /** The finger took hold of the sheet, so its contents can start loading. */
   onPull: () => void;
   onSettle: (open: boolean) => void;
 }
 
-/** The chevron at the bottom of the pad. Tap it, or pull the apps up with it. */
-export function PullHandle({ motion, onPull, onSettle }: PullHandleProps) {
+/** How far up from the pad's bottom edge a pull can start. Level with the skip buttons. */
+const ZONE = 80;
+
+/**
+ * Pulls the apps up from anywhere along the bottom of the pad, so a thumb doesn't have to reach the middle.
+ * Taps and sideways swipes that start there still go to the pad and its buttons.
+ */
+export function usePull({ motion, onPull, onSettle }: Pull, enabled: boolean, padHeight: number) {
   const { progress, height } = motion;
   const pulling = useSharedValue(false);
 
@@ -23,9 +29,15 @@ export function PullHandle({ motion, onPull, onSettle }: PullHandleProps) {
     settleSheet(motion, open, velocity);
     runOnJS(onSettle)(open);
   };
-  const pull = Gesture.Pan()
-    .activeOffsetY(-6)
+  return Gesture.Pan()
+    .enabled(enabled)
+    .maxPointers(1)
+    // A short pad, on a phone lying on its side, keeps most of its height for swipes.
+    .hitSlop({ bottom: 0, height: Math.min(ZONE, padHeight / 3) })
+    .activeOffsetY(-10)
     .failOffsetY(12)
+    // Thumbs swipe in an arc, so allow some drift.
+    .failOffsetX([-40, 40])
     .onStart(() => {
       'worklet';
       pulling.value = true;
@@ -46,6 +58,10 @@ export function PullHandle({ motion, onPull, onSettle }: PullHandleProps) {
       pulling.value = false;
       if (!success) settle(false, 0);
     });
+}
+
+/** The chevron at the bottom of the pad. Shows that the apps are there, and opens them with a tap. */
+export function PullHandle({ motion: { progress }, onPull, onSettle }: Pull) {
   const open = () => {
     onPull();
     onSettle(true);
@@ -61,7 +77,7 @@ export function PullHandle({ motion, onPull, onSettle }: PullHandleProps) {
   }));
 
   return (
-    <GestureDetector gesture={Gesture.Exclusive(pull, tap)}>
+    <GestureDetector gesture={tap}>
       <View
         accessible
         accessibilityRole="button"

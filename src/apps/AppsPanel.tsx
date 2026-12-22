@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { lookupAppleArtwork, rokuIconUri } from '../appletv/appIcons';
 import { appleTV } from '../appletv/client';
@@ -11,6 +11,7 @@ import { useStyles, type Colors } from '../theme/theme';
 import { Button } from '../ui/Button';
 import { FADE_IN } from '../ui/motion';
 import { Press } from '../ui/Press';
+import { SheetScroll } from '../ui/Sheet';
 import { Text } from '../ui/Text';
 
 /** Height over width. tvOS art is a wide tile; Roku channel art is closer to 4:3. */
@@ -65,7 +66,7 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   return (
     <View style={styles.panel} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
       {apps.length > 0 && loadState !== 'error' ? (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.grid}>
+        <SheetScroll contentContainerStyle={styles.grid}>
           {apps.map(app => (
             <AppTile
               key={`${device.id}:${app.bundleId}`}
@@ -79,7 +80,7 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
               }}
             />
           ))}
-        </ScrollView>
+        </SheetScroll>
       ) : loadState === 'error' ? (
         <Animated.View entering={FADE_IN} style={styles.message}>
           <Text color="onSurfaceVariant" style={styles.centred}>Couldn't load apps from {device.name}.</Text>

@@ -10,7 +10,7 @@ export const SHEET_OPEN = { damping: 24, stiffness: 240, mass: 0.8 };
 export const SHEET_CLOSE = { damping: 28, stiffness: 260, mass: 0.7, overshootClamping: true };
 /** Share of a sheet a pull must cover, or a flick speed in dp/s, to open or dismiss it. */
 export const SHEET_COMMIT = 0.28;
-export const SHEET_FLICK = 650;
+export const SHEET_FLICK = 450;
 
 export const FADE_IN = FadeIn.duration(220);
 export const FADE_OUT = FadeOut.duration(140);

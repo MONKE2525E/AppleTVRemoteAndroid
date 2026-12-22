@@ -39,6 +39,7 @@ module.exports = {
   useSharedValue,
   useAnimatedStyle,
   useDerivedValue,
+  useAnimatedScrollHandler: handler => event => handler(event.nativeEvent),
   useAnimatedReaction: () => {},
   withTiming: identity,
   withSpring: identity,

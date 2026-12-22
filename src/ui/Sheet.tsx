@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, type ScrollViewProps, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { runOnJS } from 'react-native-worklets';
 import { useStyles, type Colors } from '../theme/theme';
@@ -37,6 +37,19 @@ export function settleSheet({ progress, height, target }: SheetMotion, open: boo
 /** Extra sheet below the screen edge, so the opening overshoot never shows a gap. */
 const TAIL = 48;
 
+/** How far the sheet's list is scrolled. */
+const SheetScrollContext = createContext<SharedValue<number> | null>(null);
+
+/** A list in a sheet. At its top, dragging down moves the sheet instead. Elsewhere it is an ordinary list. */
+export function SheetScroll(props: Omit<ScrollViewProps, 'onScroll'>) {
+  const offset = useContext(SheetScrollContext);
+  const onScroll = useAnimatedScrollHandler(event => {
+    if (offset) offset.value = event.contentOffset.y;
+  });
+  useEffect(() => () => { if (offset) offset.value = 0; }, [offset]);
+  return <Animated.ScrollView showsVerticalScrollIndicator={false} scrollEventThrottle={16} {...props} onScroll={onScroll} />;
+}
+
 interface SheetProps {
   motion: SheetMotion;
   open: boolean;
@@ -49,7 +62,7 @@ interface SheetProps {
   children: ReactNode;
 }
 
-/** A Material bottom sheet over the whole window. Drag its header down to close it. */
+/** A Material bottom sheet over the whole window. Drag it down from anywhere, or flick it, to close it. */
 export function Sheet({ motion, open, active = open, onClose, title, tall = false, children }: SheetProps) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
@@ -64,7 +77,8 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
   }, [open, progress, height, target]);
 
   const dragging = useSharedValue(false);
-  const drag = Gesture.Pan()
+  const scrolled = useSharedValue(0);
+  const makeDrag = () => Gesture.Pan()
     .activeOffsetY(6)
     .onStart(() => {
       'worklet';
@@ -87,6 +101,14 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
       dragging.value = false;
       // Another gesture or the system took the touch: go back to open.
       if (!success) settleSheet({ progress, height, target }, true, 0);
+    });
+  const drag = makeDrag();
+  // Over the list, a drag only takes hold downwards and from the top. Otherwise the list scrolls.
+  const dragBody = makeDrag()
+    .failOffsetY(-6)
+    .onTouchesDown((_event, manager) => {
+      'worklet';
+      if (scrolled.value > 0) manager.fail();
     });
   const tap = Gesture.Tap().onEnd((_event, success) => {
     'worklet';
@@ -132,7 +154,11 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
             <Text variant="title" style={styles.title}>{title}</Text>
           </View>
         </GestureDetector>
-        <View style={tall ? styles.fill : styles.shrink}>{shown ? children : null}</View>
+        <GestureDetector gesture={dragBody}>
+          <View collapsable={false} style={tall ? styles.fill : styles.shrink}>
+            <SheetScrollContext.Provider value={scrolled}>{shown ? children : null}</SheetScrollContext.Provider>
+          </View>
+        </GestureDetector>
       </Animated.View>
     </View>
   );

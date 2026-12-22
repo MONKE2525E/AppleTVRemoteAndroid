@@ -132,7 +132,8 @@ export function Shell() {
           mirrored={mirrored}
           entry={entry}
           showField={!side}
-          apps={side ? undefined : {
+          pullable={!side}
+          apps={{
             motion: appsMotion,
             onPull: () => setPulling(true),
             onSettle: open => {
