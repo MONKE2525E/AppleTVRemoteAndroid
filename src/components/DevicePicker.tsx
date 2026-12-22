@@ -86,7 +86,7 @@ export async function connectOrPair(
   paired: boolean,
   alive: () => boolean,
 ): Promise<'connected' | 'pin'> {
-  if (paired || deviceKind(device) === 'roku') {
+  if (paired || device.paired || deviceKind(device) === 'roku') {
     await commands.connect(device.id);
     return 'connected';
   }

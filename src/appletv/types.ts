@@ -11,6 +11,8 @@ export interface AppleTVDeviceInfo {
   identifier: string | null;
   kind?: DeviceKind;
   controllable?: boolean;
+  /** Whether this phone holds credentials for it, so it can connect without a PIN. */
+  paired?: boolean;
 }
 
 /** Why a connection or command failed. Older native builds send none. */
