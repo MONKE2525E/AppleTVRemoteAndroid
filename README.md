@@ -289,6 +289,24 @@ covers the system media card. The user confirmed the preceding APK appears in
 Samsung's Now Bar; physical Apple TV and this revision's Samsung rendering still
 require hardware verification.
 
+## Mini remote
+
+Tapping the media card, the Live Update or the phone audio notification opens a small
+sheet over whatever is on screen (`MiniRemoteActivity`, `src/mini/`). For a TV it shows
+what is playing, and **Remote** switches it to a d-pad with Back, Home, play/pause and
+volume. For phone audio it has the volume, saved groups and every speaker. **+** adds
+one to what is playing. Picking a row moves the sound there, and the old speakers stop
+before the new ones start. AirPlay and Cast are never mixed. The icon beside the title
+opens the full app.
+
+The card has no button for it, because Android blocks a media session's custom action
+from opening a window while the app is in the background. The card's output menu
+belongs to the system: `setRemotePlaybackInfo` needs `MEDIA_CONTENT_CONTROL`, which
+other apps don't get.
+
+The card also reports the volume. Devices that say how loud they are get a slider, and
+the rest can be turned up and down, also with the phone's volume keys.
+
 ## Phone audio
 
 **Devices > Phone audio** plays whatever the phone is playing on an AirPlay or Cast

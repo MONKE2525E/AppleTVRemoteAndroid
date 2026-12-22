@@ -10,6 +10,8 @@ import android.telephony.TelephonyManager
 import java.util.Locale
 import com.facebook.react.bridge.Arguments
 import com.privateremote.appletv.BuildConfig
+import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.MiniRemoteActivity
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.privateremote.appletv.specs.NativeAppSettingsSpec
@@ -54,6 +56,12 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
 
     override fun openAppSettings() {
         launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${reactApplicationContext.packageName}")))
+    }
+
+    override fun openApp() {
+        val sheet = reactApplicationContext.currentActivity as? MiniRemoteActivity
+        launch(Intent(reactApplicationContext, MainActivity::class.java))
+        sheet?.runOnUiThread { sheet.finish() }
     }
 
     override fun canPostLiveUpdates(promise: Promise) {

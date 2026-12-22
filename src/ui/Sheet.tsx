@@ -37,6 +37,9 @@ export function settleSheet({ progress, height, target }: SheetMotion, open: boo
 /** Extra sheet below the screen edge, so the opening overshoot never shows a gap. */
 const TAIL = 48;
 
+/** Material's widest bottom sheet. On a wider screen it sits in the middle. */
+const MAX_WIDTH = 640;
+
 /** How far the sheet's list is scrolled. */
 const SheetScrollContext = createContext<SharedValue<number> | null>(null);
 
@@ -59,11 +62,13 @@ interface SheetProps {
   title: string;
   /** Fills the screen below the status bar. Otherwise the sheet is as tall as its contents. */
   tall?: boolean;
+  /** A button beside the title. */
+  trailing?: ReactNode;
   children: ReactNode;
 }
 
 /** A Material bottom sheet over the whole window. Drag it down from anywhere, or flick it, to close it. */
-export function Sheet({ motion, open, active = open, onClose, title, tall = false, children }: SheetProps) {
+export function Sheet({ motion, open, active = open, onClose, title, tall = false, trailing, children }: SheetProps) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -120,6 +125,10 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
     transform: [{ translateY: (1 - progress.value) * (height.value || window.height) }],
   }));
   const top = insets.top + (tall ? 40 : 8);
+  const side = Math.max(0, (window.width - MAX_WIDTH) / 2);
+  // The sheet only needs to clear what a cutout or bar takes beyond its own side.
+  const padLeft = Math.max(0, insets.left - side);
+  const padRight = Math.max(0, insets.right - side);
 
   return (
     <View
@@ -137,7 +146,7 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
         style={[
           styles.sheet,
           tall ? { top } : { maxHeight: window.height - top + TAIL },
-          { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: TAIL },
+          { left: side, right: side, paddingLeft: padLeft, paddingRight: padRight, paddingBottom: TAIL },
           sheetStyle,
         ]}
       >
@@ -151,9 +160,10 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
             onAccessibilityTap={onClose}
           >
             <View style={styles.handle}><View style={styles.grip} /></View>
-            <Text variant="title" style={styles.title}>{title}</Text>
+            <Text variant="title" style={[styles.title, trailing ? styles.titleBeside : null]} numberOfLines={1}>{title}</Text>
           </View>
         </GestureDetector>
+        {trailing ? <View style={[styles.trailing, { right: padRight + 12 }]}>{trailing}</View> : null}
         <GestureDetector gesture={dragBody}>
           <View collapsable={false} style={tall ? styles.fill : styles.shrink}>
             <SheetScrollContext.Provider value={scrolled}>{shown ? children : null}</SheetScrollContext.Provider>
@@ -167,12 +177,14 @@ export function Sheet({ motion, open, active = open, onClose, title, tall = fals
 const makeStyles = (c: Colors) => StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: '#000' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: -TAIL, alignSelf: 'center', maxWidth: 640, marginHorizontal: 'auto',
+    position: 'absolute', bottom: -TAIL,
     borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: c.page, overflow: 'hidden',
   },
   handle: { height: 32, alignItems: 'center', justifyContent: 'center' },
   grip: { width: 32, height: 4, borderRadius: 2, backgroundColor: c.onSurfaceVariant, opacity: 0.5 },
   title: { marginLeft: 20, marginBottom: 12 },
+  titleBeside: { marginRight: 72 },
+  trailing: { position: 'absolute', top: 20 },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
 });

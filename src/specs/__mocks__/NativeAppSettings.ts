@@ -7,6 +7,7 @@ export default {
   canInstallPackages: jest.fn(async () => false),
   openInstallSettings: jest.fn(),
   openAppSettings: jest.fn(),
+  openApp: jest.fn(),
   canPostLiveUpdates: jest.fn(async () => true),
   openLiveUpdateSettings: jest.fn(),
   getPreference: jest.fn(async (_key: string): Promise<string | null> => null),

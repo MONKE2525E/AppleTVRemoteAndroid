@@ -11,7 +11,7 @@ import { Dialog } from '../ui/Dialog';
 import { CheckMark, Row, Section, SegmentedRow } from '../ui/List';
 import { Page } from '../ui/Page';
 import { FONT, Text } from '../ui/Text';
-import { canJoin, deleteGroup, mixOf, newGroupId, onlyPlaysAlone, saveGroup, toGroupSpeaker, type GroupSpeaker, type SpeakerGroup } from './groups';
+import { canJoin, deleteGroup, mixOf, newGroupId, saveGroup, toGroupSpeaker, whyAlone, type GroupSpeaker, type SpeakerGroup } from './groups';
 import { FIRST_VOLUME, stop, switchTo, needsCode, usePhoneAudio, whyNot } from './phoneAudio';
 import { SoundCode } from './SoundCode';
 import { speakersOf, SYSTEM_NAMES, type SpeakerSystem } from './receivers';
@@ -105,7 +105,7 @@ export function GroupPanel({ onBack }: { onBack: () => void }) {
         <Section title={`${SYSTEM_NAMES[system]} speakers and TVs`}>
           {choices.map(device => {
             const on = members.some(speaker => speaker.id === device.id);
-            const problem = whyNot(device) ?? (onlyPlaysAlone(device, receivers) ? 'Only plays alone, because HomePods are its speakers' : null);
+            const problem = whyNot(device) ?? whyAlone(device, receivers);
             const label = kindLabel(device);
             return (
               <Row

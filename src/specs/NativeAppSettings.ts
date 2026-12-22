@@ -10,6 +10,8 @@ export interface Spec extends TurboModule {
   canInstallPackages(): Promise<boolean>;
   openInstallSettings(): void;
   openAppSettings(): void;
+  /** Shows the whole app, from the mini remote. */
+  openApp(): void;
   canPostLiveUpdates(): Promise<boolean>;
   openLiveUpdateSettings(): void;
   getPreference(key: string): Promise<string | null>;

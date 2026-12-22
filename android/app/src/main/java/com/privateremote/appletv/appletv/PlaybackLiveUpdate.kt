@@ -11,7 +11,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.MiniRemoteActivity
 import com.privateremote.appletv.R
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
@@ -60,7 +60,7 @@ class PlaybackLiveUpdate(private val context: Context) {
             enableVibration(false)
         })
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), flags)
+        val open = MiniRemoteActivity.open(context, MiniRemoteActivity.Mode.TV)
         fun command(action: String) = PendingIntent.getService(context, action.hashCode(),
             Intent(context, AppleTVService::class.java).setAction(action), flags)
         val title = np.title?.takeIf { it.isNotBlank() } ?: np.appName?.takeIf { it.isNotBlank() } ?: "Playing on TV"

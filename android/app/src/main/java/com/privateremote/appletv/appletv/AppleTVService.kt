@@ -1,13 +1,12 @@
 package com.privateremote.appletv.appletv
 
-import android.app.PendingIntent
 import android.app.NotificationManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import android.os.Handler
 import android.os.Looper
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.MiniRemoteActivity
 import com.privateremote.appletv.settings.AppSettingsModule
 import android.content.Intent
 import android.content.SharedPreferences
@@ -181,6 +180,8 @@ class AppleTVService : MediaSessionService() {
                 override fun setPlaying(playing: Boolean) { scope.launch { runCatching { c.setPlaying(playing) } } }
                 override fun seekTo(seconds: Double) { scope.launch { runCatching { c.seekTo(seconds) } } }
                 override fun skipBy(seconds: Double) { scope.launch { runCatching { c.skipBy(seconds) } } }
+                override fun setVolume(level: Double) { scope.launch { runCatching { c.setVolume(level) } } }
+                override fun nudgeVolume(up: Boolean) { scope.launch { runCatching { c.nudgeVolume(up) } } }
             },
         )
         mediaAdapter = adapter
@@ -254,11 +255,6 @@ class AppleTVService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
     private fun refreshWidget() {
         PlaybackWidget.update(this, deviceLabel, widgetPlayback)
     }
@@ -283,7 +279,7 @@ class AppleTVService : MediaSessionService() {
         try {
             if (mediaSession == null) {
                 mediaSession = MediaSession.Builder(this, requireNotNull(mediaAdapter))
-                    .setId("appletv_remote").setSessionActivity(openAppIntent())
+                    .setId("appletv_remote").setSessionActivity(MiniRemoteActivity.open(this, MiniRemoteActivity.Mode.TV))
                     .setCallback(sessionCallback).setMediaButtonPreferences(mediaButtons()).build()
                 addSession(mediaSession!!)
             }
@@ -345,10 +341,12 @@ class AppleTVService : MediaSessionService() {
             subscribers.forEach { it.onPlaybackChanged(playback) }
         }
         override fun onVolumeChanged(volume: Double?) {
+            mainHandler.post { mediaAdapter?.setVolume(volume) }
             subscribers.forEach { it.onVolumeChanged(volume) }
         }
         override fun onCapabilitiesChanged(capabilities: MediaCapabilities) {
             mainHandler.post {
+                mediaAdapter?.setSupportsVolume(capabilities.volume)
                 mediaAdapter?.setSupportsSeek(capabilities.skipForward && capabilities.skipBackward)
                 supportsSeek = capabilities.skipForward && capabilities.skipBackward
                 refreshLiveUpdate()

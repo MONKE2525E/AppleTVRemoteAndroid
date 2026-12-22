@@ -11,6 +11,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
+import kotlin.math.roundToInt
 
 /**
  * A Media3 [Player]-shaped projection of what [AppleTVController] reports
@@ -28,11 +29,26 @@ class Media3PlaybackAdapter(
         fun setPlaying(playing: Boolean)
         fun seekTo(seconds: Double)
         fun skipBy(seconds: Double)
+        fun setVolume(level: Double)
+        fun nudgeVolume(up: Boolean)
     }
 
     private var supportsSeek = false
     fun setSupportsSeek(supported: Boolean) {
         supportsSeek = supported
+        invalidateState()
+    }
+
+    private var supportsVolume = false
+    fun setSupportsVolume(supported: Boolean) {
+        supportsVolume = supported
+        invalidateState()
+    }
+
+    private var volume: Double? = null
+    /** 0 to 1. A device that doesn't say how loud it is can only be turned up and down. */
+    fun setVolume(level: Double?) {
+        volume = level
         invalidateState()
     }
 
@@ -76,6 +92,7 @@ class Media3PlaybackAdapter(
             .setDurationUs(durationUs)
             .build()
 
+        val level = volume?.takeIf { supportsVolume }
         val availableCommands = Player.Commands.Builder()
             .addAll(
                 Player.COMMAND_PLAY_PAUSE,
@@ -85,11 +102,14 @@ class Media3PlaybackAdapter(
             )
             .apply {
                 if (supportsSeek) addAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_TO_MEDIA_ITEM)
+                if (supportsVolume) addAll(Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
+                if (level != null) add(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)
             }
             .build()
 
         return State.Builder()
-            .setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).build())
+            .setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).apply { if (level != null) setMaxVolume(VOLUME_STEPS) }.build())
+            .setDeviceVolume(((level ?: 0.0) * VOLUME_STEPS).roundToInt())
             .setAvailableCommands(availableCommands)
             .setPlaylist(listOf(itemData))
             .setPlayWhenReady(derivedPlayWhenReady(np), Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
@@ -112,7 +132,23 @@ class Media3PlaybackAdapter(
         return Futures.immediateVoidFuture()
     }
 
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
+        forwarder.setVolume(deviceVolume.toDouble() / VOLUME_STEPS)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        forwarder.nudgeVolume(true)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        forwarder.nudgeVolume(false)
+        return Futures.immediateVoidFuture()
+    }
+
     companion object {
+        private const val VOLUME_STEPS = 100
         private const val MEDIA_ITEM_UID = "appletv-now-playing"
     }
 }

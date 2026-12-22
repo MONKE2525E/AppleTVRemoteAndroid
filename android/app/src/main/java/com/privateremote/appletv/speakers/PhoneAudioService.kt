@@ -23,7 +23,7 @@ import android.os.Process
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.IntentCompat
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.MiniRemoteActivity
 import com.privateremote.appletv.R
 import com.privateremote.appletv.appletv.AndroidDeviceDiscovery
 import com.privateremote.appletv.appletv.CredentialStore
@@ -60,6 +60,9 @@ class PhoneAudioService : Service() {
     private lateinit var wifi: WifiManager.WifiLock
     private var projection: MediaProjection? = null
     @Volatile private var run: Run? = null
+    /** Speakers being told it is over, and what plays after them. */
+    private var ending: Job? = null
+    private var next: Mix? = null
     internal val player: MixPlayer? get() = run?.player
 
     private val captureEnded = object : MediaProjection.Callback() {
@@ -126,7 +129,10 @@ class PhoneAudioService : Service() {
         }
     }
 
-    /** Speakers that stay keep playing. A different system or player needs a new recording, at the speed it wants. */
+    /**
+     * Speakers that stay keep playing. A different system or player needs a new recording, at the speed it wants,
+     * and starts once the old speakers have stopped.
+     */
     private fun play(mix: Mix) {
         val current = run
         if (current != null && current.onTvPlayer == mix.onTvPlayer && current.player.mix.value.let { it.id == mix.id && it.system == mix.system }) {
@@ -134,9 +140,30 @@ class PhoneAudioService : Service() {
             return
         }
         run = null
-        current?.let(::end)
         mute.set(!onPhone.value)
-        run = launchRun(mix)
+        if (current != null) ending = end(current)
+        val waiting = ending
+        if (waiting == null) {
+            run = launchRun(mix)
+            return
+        }
+        // Someone picking again while the old ones stop only changes what comes next.
+        val alreadyWaiting = next != null
+        next = mix
+        if (alreadyWaiting) return
+        scope.launch {
+            withTimeoutOrNull(GOODBYE_MILLIS) { waiting.join() }
+            main.post {
+                val wanted = next ?: return@post
+                next = null
+                ending = null
+                if (projection == null) return@post
+                try { run = launchRun(wanted) } catch (e: Exception) {
+                    Log.w(TAG, "Phone audio didn't switch", e)
+                    stop(PhoneAudioEnd.FAILED)
+                }
+            }
+        }
     }
 
     private fun launchRun(mix: Mix): Run {
@@ -205,8 +232,10 @@ class PhoneAudioService : Service() {
         // Otherwise the music would carry on out loud from wherever the phone is.
         if (!onPhone.value && sound.value == Sound.PLAYING) pauseMusic()
         mute.release()
-        val ended = run?.let(::end)
+        val ended = run?.let(::end) ?: ending
         run = null
+        ending = null
+        next = null
         projection?.unregisterCallback(captureEnded)
         projection?.stop()
         projection = null
@@ -265,7 +294,7 @@ class PhoneAudioService : Service() {
             .setSmallIcon(R.drawable.ic_speaker)
             .setContentTitle(name)
             .setContentText(text)
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags))
+            .setContentIntent(MiniRemoteActivity.open(this, MiniRemoteActivity.Mode.PHONE_AUDIO))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
