@@ -136,6 +136,10 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
           <SwitchRow icon="mobile_vibrate" title="Haptics" on={haptics} onChange={setHapticsEnabled} />
         </Section>
 
+        <Section title="Gyro test">
+          <Row icon="edit" title="Record movements" onPress={() => openPanel('record')} />
+        </Section>
+
         <Section title="Permissions">
           {PERMISSIONS.map(item => <Row key={item.id} icon={item.icon} title={item.title} trailing={permissionTrailing(item)} />)}
         </Section>

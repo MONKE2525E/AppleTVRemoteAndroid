@@ -13,6 +13,7 @@ import { DevicesPanel } from '../devices/DevicesPanel';
 import { DiagnosticsPanel } from '../diagnostics/DiagnosticsPanel';
 import { InputCheck } from '../googletv/InputCheck';
 import { MissingApp } from '../googletv/MissingApp';
+import { RecorderPanel } from '../gyro/RecorderPanel';
 import { triggerHaptic } from '../haptics/haptics';
 import { Remote } from '../remote/Remote';
 import { TypeField } from '../remote/TypeField';
@@ -106,6 +107,7 @@ export function Shell() {
       case 'settings': return <SettingsPanel onBack={closePanel} />;
       case 'colour': return <ColourPanel onBack={closePanel} />;
       case 'diagnostics': return <DiagnosticsPanel onBack={closePanel} />;
+      case 'record': return <RecorderPanel onBack={closePanel} />;
       case 'add': return addPanel;
       case 'phoneAudio': return <PhoneAudioPanel onBack={closePanel} />;
       case 'group': return <GroupPanel onBack={closePanel} />;

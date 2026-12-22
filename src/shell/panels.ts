@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 /** Everything that opens over the remote on a phone, or beside it on a foldable. */
-export type Panel = 'apps' | 'devices' | 'add' | 'phoneAudio' | 'group' | 'settings' | 'colour' | 'diagnostics';
+export type Panel = 'apps' | 'devices' | 'add' | 'phoneAudio' | 'group' | 'settings' | 'colour' | 'diagnostics' | 'record';
 
 /** Panels reached from another one go back to it. Opening any other panel starts over. */
-const PARENT: Partial<Record<Panel, Panel>> = { add: 'devices', phoneAudio: 'devices', group: 'phoneAudio', colour: 'settings', diagnostics: 'settings' };
+const PARENT: Partial<Record<Panel, Panel>> = { add: 'devices', phoneAudio: 'devices', group: 'phoneAudio', colour: 'settings', diagnostics: 'settings', record: 'settings' };
 
 let stack: readonly Panel[] = [];
 const listeners = new Set<() => void>();
