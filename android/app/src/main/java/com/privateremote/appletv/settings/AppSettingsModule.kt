@@ -19,7 +19,11 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
     override fun getName() = NAME
 
     override fun getAppInfo(promise: Promise) {
+        val context = reactApplicationContext
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
         promise.resolve(Arguments.createMap().apply {
+            putDouble("firstInstallTime", installed.firstInstallTime.toDouble())
+            putDouble("lastUpdateTime", installed.lastUpdateTime.toDouble())
             putString("version", BuildConfig.VERSION_NAME)
             putString("build", BuildConfig.VERSION_CODE.toString())
             putString("namespace", BuildConfig.APPLICATION_ID)
@@ -71,6 +75,20 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
 
     override fun setPreference(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
+    }
+
+    override fun clearAnalyticsData(promise: Promise) {
+        runCatching { AnalyticsData.clear(reactApplicationContext, prefs) }
+            .onSuccess { promise.resolve(null) }
+            .onFailure { promise.reject("ANALYTICS_CLEAR_FAILED", it) }
+    }
+
+    override fun setCrashCapture(enabled: Boolean) {
+        CrashCapture.set(prefs, enabled)
+    }
+
+    override fun takePendingCrash(promise: Promise) {
+        promise.resolve(CrashCapture.take(prefs))
     }
 
     private fun launch(intent: Intent) {

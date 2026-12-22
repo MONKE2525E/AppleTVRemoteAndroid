@@ -3,6 +3,7 @@ import { TurboModuleRegistry } from 'react-native';
 
 /** Special-access status, app-settings shortcuts, and tiny persisted preferences. */
 export interface Spec extends TurboModule {
+  /** version, build, namespace, firstInstallTime and lastUpdateTime. */
   getAppInfo(): Promise<Object>;
   /** Lowercase ISO country codes from the mobile network, SIM, then locale; may be empty. */
   getCountryCodes(): Promise<string[]>;
@@ -13,6 +14,12 @@ export interface Spec extends TurboModule {
   openLiveUpdateSettings(): void;
   getPreference(key: string): Promise<string | null>;
   setPreference(key: string, value: string): void;
+  /** Deletes stored analytics IDs, queues and crash records. */
+  clearAnalyticsData(): Promise<void>;
+  /** Records uncaught Java and Kotlin exceptions while enabled. */
+  setCrashCapture(enabled: boolean): void;
+  /** Returns and removes the recorded crash, as JSON. */
+  takePendingCrash(): Promise<string | null>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('AppSettings');
