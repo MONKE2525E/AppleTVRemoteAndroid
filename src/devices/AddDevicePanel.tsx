@@ -197,5 +197,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   box: { width: 62, height: 74, borderRadius: 20, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center', backgroundColor: c.well },
   boxCurrent: { borderColor: c.primary },
   digit: { fontSize: 32, lineHeight: 40, fontFamily: FONT.semibold },
-  input: { ...StyleSheet.absoluteFill, color: 'transparent' },
+  // Android still draws transparent text faintly, and TalkBack skips a view with no opacity at all.
+  input: { ...StyleSheet.absoluteFill, color: 'transparent', opacity: 0.01 },
 });
