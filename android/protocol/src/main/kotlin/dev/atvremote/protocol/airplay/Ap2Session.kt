@@ -182,7 +182,7 @@ class Ap2Session(
 
     // ------------------------------------------------------------ messages
 
-    private fun handleProtobuf(message: ProtoMessage) {
+    internal fun handleProtobuf(message: ProtoMessage) {
         val type = message.varint(Mrp.FIELD_TYPE)?.toInt()
         Log.d {
             val detail = when (type) {
