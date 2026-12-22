@@ -175,7 +175,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       onRing={timed ? setSpinning : undefined}
       entry={entry}
       apps={apps}
-      pullable={pullable && live && !speaker && !fireTv && !entry.open && !ring}
+      pullable={pullable && live && !speaker && !entry.open && !ring}
     />
   );
   const slider = speaker ? <VolumeSlider volume={volume} muted={muted} onChange={commands.setVolume} /> : null;

@@ -62,9 +62,9 @@ export async function warmAppIcons(device: AppleTVDeviceInfo, apps: AppInfo[]): 
     return;
   }
   // Bundled system icons are resolved by the bundler; only remote art needs fetching.
-  const remote = apps.filter(app => !systemAppIcon(app.bundleId)).map(app => app.bundleId);
+  const remote = apps.filter(app => !app.iconUri && !systemAppIcon(app.bundleId)).map(app => app.bundleId);
   const artwork = await lookupAppleArtwork(remote);
-  await prefetchImages(Object.values(artwork));
+  await prefetchImages([...apps.flatMap(app => app.iconUri ?? []), ...Object.values(artwork)]);
 }
 
 /** Drops the saved app lists and artwork lookups. Image bytes stay in the system image cache until it evicts them. */

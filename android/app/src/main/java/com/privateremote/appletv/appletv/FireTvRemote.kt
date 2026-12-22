@@ -1,11 +1,14 @@
 package com.privateremote.appletv.appletv
 
+import dev.atvremote.protocol.companion.AppInfo
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -16,6 +19,18 @@ import javax.net.ssl.X509TrustManager
 class FireTvAuthenticationException : IOException("Fire TV pairing was rejected. Pair it again.")
 
 val AppleTvDevice.isFireTv: Boolean get() = identifier?.startsWith("firetv:") == true
+
+/** Apps in the TV's own order. A shortcut opens by its launch name rather than its package. */
+internal fun parseFireTvApps(body: String): List<AppInfo> {
+    val list = JSONArray(body)
+    return (0 until list.length()).mapNotNull { index ->
+        val app = list.optJSONObject(index) ?: return@mapNotNull null
+        fun text(key: String) = if (app.isNull(key)) null else app.optString(key).trim().ifEmpty { null }
+        if (!app.optBoolean("isInstalled", true)) return@mapNotNull null
+        val id = text("appShortcutLaunchIntent")?.takeIf { app.optBoolean("isShortcutApp") } ?: text("appId") ?: return@mapNotNull null
+        AppInfo(text("name") ?: return@mapNotNull null, id, text("tvIconArt")?.takeIf { it.startsWith("https://") })
+    }.distinctBy { it.bundleId }
+}
 
 /** The receiver uses a self-signed certificate. Keep the first certificate for the
  * duration of pairing and pin it alongside the token for subsequent requests. */
@@ -42,6 +57,10 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
     /** Whether the TV passes volume keys on. Some sticks can't control the TV they are plugged into. */
     suspend fun supportsVolume(): Boolean =
         JSONObject(request("/v1/FireTV", method = "GET")).optBoolean("isVolumeControlsSupported")
+
+    suspend fun apps(): List<AppInfo> = parseFireTvApps(request("/v1/FireTV/appsV2", method = "GET", limit = 1 shl 20))
+
+    suspend fun launch(id: String) { request("/v1/FireTV/app/${URLEncoder.encode(id, "UTF-8").replace("+", "%20")}") }
 
     private suspend fun <T> withActivation(block: suspend () -> T): T {
         try { return block() } catch (e: java.net.ConnectException) {
@@ -103,7 +122,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         } else request(path, method = "POST")
     }
 
-    private suspend fun request(path: String, body: JSONObject? = null, method: String = "POST"): String = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, body: JSONObject? = null, method: String = "POST", limit: Int = 65536): String = withContext(Dispatchers.IO) {
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
@@ -144,7 +163,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (bytes.size() + count > 65536) throw IOException("Fire TV response too large")
+                    if (bytes.size() + count > limit) throw IOException("Fire TV response too large")
                     bytes.write(buffer, 0, count)
                 }
                 bytes.toString("UTF-8")

@@ -45,7 +45,7 @@ export function Shell() {
 
   const device = connection.state === 'connected' ? connection.device : null;
   const deviceType = device ? deviceKind(device) : null;
-  const hasApps = device !== null && !isAirPlayTarget(device) && deviceType !== 'fire_tv';
+  const hasApps = device !== null && !isAirPlayTarget(device);
   const nothingSaved = connection.state === 'disconnected' && devices.length === 0;
 
   useAppIconCache(device, apps);
@@ -58,7 +58,8 @@ export function Shell() {
   }, [panel, hasApps]);
   const rokuSession = connection.state === 'connected' ? connection.rokuSession ?? undefined : undefined;
   const entry = useTextEntry({
-    enabled: hasApps,
+    // A Fire TV takes no text.
+    enabled: hasApps && deviceType !== 'fire_tv',
     roku: deviceType === 'roku',
     rokuSessionId: rokuSession,
     sessionId: rokuSession ?? device?.id ?? '',

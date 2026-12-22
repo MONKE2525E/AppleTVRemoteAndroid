@@ -84,6 +84,7 @@ fun MediaCapabilities.toWritableMap(): WritableMap = Arguments.createMap().apply
 fun AppInfo.toWritableMap(): WritableMap = Arguments.createMap().apply {
     putString("name", name)
     putString("bundleId", bundleId)
+    iconUri?.let { putString("iconUri", it) }
 }
 
 fun List<AppInfo>.appsToWritableArray(): WritableArray = Arguments.createArray().apply {

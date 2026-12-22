@@ -999,8 +999,10 @@ class AppleTVController(
         else -> throw IllegalArgumentException("Unknown button $name")
     }
 
-    private suspend fun fireCommand(remote: FireTvRemote, name: String) {
-        try { remote.press(name) } catch (e: Exception) {
+    private suspend fun fireCommand(remote: FireTvRemote, name: String) = fireRequest(remote) { press(name) }
+
+    private suspend fun <T> fireRequest(remote: FireTvRemote, block: suspend FireTvRemote.() -> T): T =
+        try { remote.block() } catch (e: Exception) {
             if (e is CancellationException || e !is IOException) throw e
             val device = currentDevice
             if (fireTv === remote && device != null) {
@@ -1012,7 +1014,6 @@ class AppleTVController(
             }
             throw e
         }
-    }
 
     suspend fun pressButton(name: String) {
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
@@ -1132,6 +1133,13 @@ class AppleTVController(
             }
             return
         }
+        val fire = fireTv
+        if (fire != null) {
+            // A TV that can't list its apps still takes button presses, so this doesn't end the connection.
+            val apps = fire.apps()
+            if (currentDevice === device && fireTv === fire) listener?.onAppsChanged(device.credentialKey, apps)
+            return
+        }
 
         val currentRemote = remote ?: throw IllegalStateException("Not connected")
         val apps = currentRemote.listApps()
@@ -1148,6 +1156,7 @@ class AppleTVController(
             rokuSend(currentRoku) { launch(bundleId) }
             return
         }
+        fireTv?.let { r -> buttonGate.withLock { fireRequest(r) { launch(bundleId) } }; return }
 
         val currentRemote = remote ?: throw IllegalStateException("Not connected")
         if (currentDevice !== device || remote !== currentRemote || roku != null) {
