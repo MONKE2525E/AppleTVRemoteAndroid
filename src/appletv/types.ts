@@ -72,6 +72,8 @@ export interface TextInputInfo {
 export interface AppInfo {
   name: string;
   bundleId: string;
+  /** Set when the TV itself says where the picture is. */
+  iconUri?: string;
 }
 
 export interface DiagnosticsSnapshot {

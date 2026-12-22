@@ -55,7 +55,8 @@ enum class TouchPhase(val code: Int) {
     CLICK(5),
 }
 
-data class AppInfo(val name: String, val bundleId: String)
+/** [iconUri] is set when the TV itself says where its app's picture is. */
+data class AppInfo(val name: String, val bundleId: String, val iconUri: String? = null)
 
 /**
  * Which controls the device reports as actually available, from the `_mcF`

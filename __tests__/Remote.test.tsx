@@ -118,7 +118,7 @@ test('holding a skip button opens the ring, which skips by the ticks it was spun
   expect(controls('Skip forward 10 seconds').length).toBeGreaterThan(0);
 });
 
-test('a Fire TV has a play or pause toggle, power and settings, but no mute or apps', async () => {
+test('a Fire TV has a play or pause toggle, power, settings and apps, but no mute', async () => {
   connect(device('fire_tv'));
   await render();
   expect(controls('Play or pause').length).toBeGreaterThan(0);
@@ -129,7 +129,7 @@ test('a Fire TV has a play or pause toggle, power and settings, but no mute or a
   await press('Power');
   expect(jest.mocked(NativeAppleTV.pressButton).mock.calls).toEqual([['POWER'], ['POWER']]);
   expect(NativeAppleTV.sleep).not.toHaveBeenCalled();
-  expect(tree.root.findAllByProps({ accessibilityLabel: 'Open apps' })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Open apps' })).not.toHaveLength(0);
 });
 
 test('a Fire TV that can change the volume has a mute button', async () => {

@@ -50,14 +50,15 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   }, [active, attempt, device.id]);
 
   useEffect(() => {
-    if (roku || apps.length === 0) return;
+    const missing = apps.filter(app => !app.iconUri).map(app => app.bundleId);
+    if (roku || missing.length === 0) return;
     let cancelled = false;
-    lookupAppleArtwork(apps.map(app => app.bundleId)).then(found => { if (!cancelled) setArtwork(found); }, () => {});
+    lookupAppleArtwork(missing).then(found => { if (!cancelled) setArtwork(found); }, () => {});
     return () => { cancelled = true; };
   }, [apps, roku]);
 
   const iconFor = (app: AppInfo): AppIcon =>
-    roku ? rokuIconUri(device, app.bundleId) : systemAppIcon(app.bundleId) ?? artwork[app.bundleId] ?? null;
+    roku ? rokuIconUri(device, app.bundleId) : app.iconUri ?? systemAppIcon(app.bundleId) ?? artwork[app.bundleId] ?? null;
 
   const columns = Math.max(3, Math.floor((width - PADDING * 2 + GAP) / (TILE + GAP)));
   // Rounded down so float error can never push the last column onto the next row.

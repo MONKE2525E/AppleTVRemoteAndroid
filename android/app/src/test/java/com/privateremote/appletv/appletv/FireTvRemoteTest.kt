@@ -1,5 +1,6 @@
 package com.privateremote.appletv.appletv
 
+import dev.atvremote.protocol.companion.AppInfo
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -69,6 +70,33 @@ class FireTvRemoteTest {
             listOf("volume_up", "volume_down", "mute").forEach {
                 assertEquals("POST /v1/FireTV?action=$it HTTP/1.1", server.takeRequest().requestLine)
             }
+        } finally { server.shutdown() }
+    }
+
+    @Test
+    fun `apps keep the TV's order and pictures, and shortcuts open by launch name`() = runBlocking {
+        val cert = HeldCertificate.Builder().commonName("Fire TV").build()
+        val server = MockWebServer()
+        server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody("""[
+                {"appId":"com.example.films","name":"Films","tvIconArt":"https://example.com/films.png","isInstalled":true,"isShortcutApp":false,"appShortcutLaunchIntent":""},
+                {"appId":"com.example.live","name":"Live","tvIconArt":"","isInstalled":true,"isShortcutApp":true,"appShortcutLaunchIntent":"com.example.OPEN LIVE"},
+                {"appId":"com.example.gone","name":"Gone","isInstalled":false},
+                {"appId":"com.example.films","name":"Films again","isInstalled":true},
+                {"appId":"com.example.nameless","name":null,"isInstalled":true}
+            ]"""))
+            server.enqueue(MockResponse().setBody("{}"))
+            val remote = FireTvRemote(AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test"), token = "test-token")
+            val apps = remote.apps()
+            assertEquals(listOf(
+                AppInfo("Films", "com.example.films", "https://example.com/films.png"),
+                AppInfo("Live", "com.example.OPEN LIVE"),
+            ), apps)
+            remote.launch(apps[1].bundleId)
+            assertEquals("GET /v1/FireTV/appsV2 HTTP/1.1", server.takeRequest().requestLine)
+            assertEquals("POST /v1/FireTV/app/com.example.OPEN%20LIVE HTTP/1.1", server.takeRequest().requestLine)
         } finally { server.shutdown() }
     }
 
