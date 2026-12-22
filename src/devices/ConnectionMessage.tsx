@@ -137,7 +137,7 @@ function FailedMessage({ connection, compact, busy, setBusy, actionError, setAct
       device={device}
       error={!rokuCode}
       title={title}
-      text={rokuCode ? actionError : actionError ?? failureMessage(stale ? 'STALE_PAIRING' : code, device, reason)}
+      text={rokuCode ? actionError : actionError ?? (wrongNetwork ? `Connect this phone to the same network as your ${noun}.` : failureMessage(stale ? 'STALE_PAIRING' : code, device, reason))}
       actions={
         <>
           {wrongNetwork ? (

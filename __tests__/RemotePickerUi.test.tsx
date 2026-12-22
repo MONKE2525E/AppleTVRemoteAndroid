@@ -148,7 +148,7 @@ test('the wrong network offers Wi-Fi settings in one line and keeps the saved de
   appleTVStore.setConnection(failed(tv, 'WRONG_NETWORK'));
   await render(<Remote />);
   expect(text()).toContain("Den isn't on this Wi-Fi");
-  expect(text()).toContain("Your TV isn't on this Wi-Fi network.");
+  expect(text()).toContain('Connect this phone to the same network as your TV.');
   expect(text()).not.toContain('10.0.0.2');
   expect(buttons('Try again')).toHaveLength(0);
   await press('Wi-Fi settings');

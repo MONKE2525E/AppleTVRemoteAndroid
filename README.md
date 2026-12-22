@@ -66,13 +66,26 @@ Builds and emulator launch have been verified. Pairing, audio control, playback
 metadata, and background behavior still need testing with real TVs and phones.
 Use the hardware checklist below.
 
-## Diagnostics screen (dev-only)
+## Layout
 
-Long-press the top-left corner of the remote screen (invisible, ~32x32dp
-hotspot) to open a diagnostics overlay: connection/MRP state, discovery and
-reconnect counts, touch throughput (sent/coalesced per second), JS FPS,
-window/content-rect bounds, fold posture/hinge bounds, current adaptive
-layout mode, and the Media3 session projection. The diagnostics entry is disabled in release builds.
+`src/adaptive/geometry.ts` turns the window, system bars and hinge into one of
+four layouts, and `src/shell/Shell.tsx` places the remote and the other screens
+in it. The remote stays mounted when the phone folds or unfolds.
+
+| Layout | When | Where things go |
+|---|---|---|
+| `single` | Phone, folded | Other screens open over the remote |
+| `book` | Unfolded, tablets | Remote on one half, other screens on the other |
+| `table` | Half open with a level hinge | Remote on the lower half |
+| `short` | Phone on its side | Buttons beside the touchpad |
+
+**Settings > Remote** chooses which side the remote is on. Colours live in
+`src/theme/schemes.ts`.
+
+## Diagnostics
+
+**Settings > Playback diagnostics** shows the connection and playback state, what
+the TV reports, touch throughput, frame rate, and the current layout and hinge.
 
 ## Manual hardware test checklist
 
@@ -80,7 +93,7 @@ layout mode, and the Media3 session projection. The diagnostics entry is disable
 - [ ] Companion Link pairing (PIN entry) succeeds and connects
 - [ ] AirPlay pairing for now-playing metadata (if prompted) succeeds
 - [ ] Touchpad feels like the physical Siri Remote's touch surface (not 4-way swipe)
-- [ ] Device-selector open/close matches the reference recording's timing/feel (no bounce)
+- [ ] Holding rewind or fast forward opens the spin ring, and each turn skips the time it shows
 - [ ] Fold/unfold while connected preserves the connection and app state
 - [ ] Split-screen and rapid resize don't clip controls or place them under the hinge
 - [ ] Repeated device-picker open/close stays smooth, no dropped frames

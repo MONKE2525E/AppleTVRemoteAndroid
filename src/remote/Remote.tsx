@@ -69,7 +69,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     if (speaker && volume !== null) setMuted(volume === 0);
   }, [speaker, volume]);
 
-  const playing = playback?.playbackState === 'playing';
+  const playing = live && playback?.playbackState === 'playing';
   const showSkip = live && !speaker && (
     (playback !== null && playback.playbackState !== 'unknown' && playback.playbackState !== 'stopped') ||
     capabilities?.skipForward === true ||
@@ -106,9 +106,13 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     setAsleep(!asleep);
   };
 
-  const scale = Math.max(0.7, Math.min(1, area.height / (row ? 340 : FULL_HEIGHT)));
+  const width = row ? Math.min(COLUMN, area.width * 0.48) : area.width - 32;
+  // Half of a small foldable: the keys and the device name use every dp of it.
+  const narrow = width < 340;
+  const scale = Math.max(0.7, Math.min(1, area.height / (row ? 340 : FULL_HEIGHT), width / 308));
   const top = (
     <TopRow
+      narrow={narrow}
       name={device?.name ?? 'Choose a device'}
       label={device ? `${device.name}, ${kindLabel(device)}. Change device` : 'Choose a device'}
       leading={device ? <PillIcon device={device} /> : <Icon name="devices" />}
@@ -135,16 +139,16 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
   const playIcon: IconName = fireTv ? 'play_pause' : playing ? 'pause' : 'play_arrow';
   const playLabel = fireTv ? 'Play or pause' : playing ? 'Pause' : 'Play';
   const keys = speaker ? (
-    <Keys scale={scale}>
+    <Keys scale={scale} narrow={narrow}>
       <RoundButton size={84 * scale} iconSize={32} icon="skip_previous" accessibilityLabel="Previous" onPress={() => commands.pressButton('PREVIOUS')} />
       <RoundButton size={116 * scale} iconSize={42} icon={playIcon} accessibilityLabel={playLabel} fill="primaryContainer" color="onPrimaryContainer" onPress={() => commands.playPause()} />
       <RoundButton size={84 * scale} iconSize={32} icon="skip_next" accessibilityLabel="Next" onPress={() => commands.pressButton('NEXT')} />
     </Keys>
   ) : (
-    <Keys scale={scale} dim={!live}>
+    <Keys scale={scale} narrow={narrow} dim={!live}>
       <RoundButton
         size={84 * scale} iconSize={32} icon={playIcon} accessibilityLabel={playLabel} disabled={!live}
-        fill={live && playing ? 'primary' : 'key'} color={live && playing ? 'onPrimary' : 'onKey'}
+        fill={playing ? 'primary' : 'key'} color={playing ? 'onPrimary' : 'onKey'}
         onPress={() => commands.playPause()}
       />
       <RoundButton size={116 * scale} iconSize={42} icon="arrow_back" accessibilityLabel="Back" disabled={!live} fill="primaryContainer" color="onPrimaryContainer" onPress={() => commands.pressButton('MENU')} />
@@ -170,7 +174,6 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
   const field = entry.open && showField ? <TypeField entry={entry} /> : null;
 
   if (row) {
-    const width = Math.min(COLUMN, area.width * 0.48);
     return (
       <View style={[styles.row, mirrored ? styles.reversed : null, { paddingVertical: area.height < 340 ? 8 : 12 }]}>
         <View style={styles.fill}>{pad}</View>
@@ -197,13 +200,13 @@ function PillIcon({ device }: { device: Parameters<typeof DeviceIcon>[0]['device
   return <DeviceIcon device={device} size={24} color={useColors().onKey} />;
 }
 
-function TopRow({ name, label, leading, before, after }: { name: string; label: string; leading: ReactNode; before: ReactNode; after: ReactNode }) {
+function TopRow({ narrow, name, label, leading, before, after }: { narrow: boolean; name: string; label: string; leading: ReactNode; before: ReactNode; after: ReactNode }) {
   const themed = useStyles(makeStyles);
   return (
     <View style={styles.top}>
       {before}
-      <Press accessibilityLabel={label} haptic="selection" radius={28} pressedRadius={16} onPress={() => openPanel('devices')} style={themed.pill}>
-        <View style={styles.pillContent}>
+      <Press accessibilityLabel={label} haptic="selection" radius={28} pressedRadius={16} onPress={() => openPanel('devices')} style={[themed.pill, narrow ? styles.pillNarrow : null]}>
+        <View style={[styles.pillContent, narrow ? styles.tight : null]}>
           {leading}
           <Text variant="label" numberOfLines={1} style={styles.fill}>{name}</Text>
           <Icon name="keyboard_arrow_down" />
@@ -214,8 +217,8 @@ function TopRow({ name, label, leading, before, after }: { name: string; label: 
   );
 }
 
-function Keys({ scale, dim = false, children }: { scale: number; dim?: boolean; children: ReactNode }) {
-  return <View style={[styles.keys, { minHeight: 116 * scale }, dim ? DIM : null]}>{children}</View>;
+function Keys({ scale, narrow, dim = false, children }: { scale: number; narrow: boolean; dim?: boolean; children: ReactNode }) {
+  return <View style={[styles.keys, narrow ? null : styles.inset, { minHeight: 116 * scale }, dim ? DIM : null]}>{children}</View>;
 }
 
 interface PadProps {
@@ -315,7 +318,10 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', height: 56, gap: 8 },
   pillContent: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' },
   // 284dp of keys, spread out until they reach the pad's corners.
-  keys: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'center', width: '100%', maxWidth: 380, paddingHorizontal: '6%' },
+  keys: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'center', width: '100%', maxWidth: 380 },
+  inset: { paddingHorizontal: '6%' },
+  pillNarrow: { paddingLeft: 16, paddingRight: 10 },
+  tight: { gap: 8 },
   pills: { position: 'absolute', top: 14, left: 14, gap: 8, alignItems: 'flex-start' },
   chipContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   gear: { position: 'absolute', top: 8, right: 8 },

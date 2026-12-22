@@ -1,7 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { PermissionsAndroid, Platform } from 'react-native';
-import NativeAppleTV from '../src/specs/NativeAppleTV';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 import { ColourPanel } from '../src/settings/ColourPanel';
 import { SettingsPanel } from '../src/settings/SettingsPanel';

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Rect } from '../adaptive/geometry';
 import { useAdaptiveLayout } from '../adaptive/useAdaptiveLayout';
@@ -22,6 +22,7 @@ import { PAGE_IN, PAGE_OUT } from '../ui/motion';
 import { PageHeader } from '../ui/Page';
 import { Sheet, useSheetMotion } from '../ui/Sheet';
 import { closePanel, closePanels, openPanel, usePanel, type Panel } from './panels';
+import { useKeyboardTop } from './useKeyboardTop';
 
 const place = ({ x, y, width, height }: Rect) => ({ position: 'absolute' as const, left: x, top: y, width, height });
 
@@ -33,8 +34,9 @@ const place = ({ x, y, width, height }: Rect) => ({ position: 'absolute' as cons
 export function Shell() {
   const styles = useStyles(makeStyles);
   const { devices, connection, apps } = useAppleTV();
-  const { kind, main, side, row, mirrored } = useAdaptiveLayout();
+  const { main, side, row, mirrored } = useAdaptiveLayout();
   const panel = usePanel();
+  const keyboardTop = useKeyboardTop();
   const appsMotion = useSheetMotion();
   const devicesMotion = useSheetMotion();
   const [pulling, setPulling] = useState(false);
@@ -54,15 +56,6 @@ export function Shell() {
   useEffect(() => {
     if (panel === 'apps' && !hasApps) closePanels();
   }, [panel, hasApps]);
-  useEffect(() => {
-    if (panel === null) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      closePanel();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [panel]);
-
   const rokuSession = connection.state === 'connected' ? connection.rokuSession ?? undefined : undefined;
   const entry = useTextEntry({
     enabled: hasApps,
@@ -76,11 +69,30 @@ export function Shell() {
     setPicking(false);
     closePanels();
   };
+  const stopAdding = () => {
+    setPicking(false);
+    closePanel();
+  };
+  const { open: typing, close: stopTyping } = entry;
+  // The first screen anyone sees has nothing behind it, so Back leaves the app there.
+  const canGoBack = typing || panel !== null || (picking && !nothingSaved);
+  const goBack = useRef(stopAdding);
+  // Without an on-screen keyboard to dismiss, Back is what ends typing.
+  goBack.current = typing ? stopTyping : adding ? stopAdding : closePanel;
+  useEffect(() => {
+    if (!canGoBack) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [canGoBack]);
+
   const addPanel = (
     <AddDevicePanel
       onPick={() => setPicking(true)}
       onDone={finishAdding}
-      onBack={panel === 'add' ? () => { setPicking(false); closePanel(); } : nothingSaved ? undefined : finishAdding}
+      onBack={panel === 'add' ? stopAdding : nothingSaved ? undefined : finishAdding}
       onSettings={nothingSaved && panel === null ? () => openPanel('settings') : undefined}
     />
   );
@@ -97,41 +109,44 @@ export function Shell() {
   // What stands beside the remote when nothing was opened.
   const beside: Panel = adding ? 'add' : panel ?? (hasApps ? 'apps' : 'devices');
   const page: Panel | null = adding ? 'add' : panel === 'apps' || panel === 'devices' ? null : panel;
-  // A table's keyboard covers the lower half, and the text field is on the upper one.
-  const avoid = entry.open && kind !== 'table';
+  // Ends an area where the keyboard starts. One that is entirely under the keyboard, like the lower half of a
+  // half-open foldable, has nothing to type into and stays as it is.
+  const above = (area: Rect) => {
+    const room = keyboardTop === null ? area.height : keyboardTop - area.y;
+    return place({ ...area, height: room < 120 ? area.height : Math.min(area.height, room) });
+  };
   const covered = !side && (page !== null || panel !== null);
 
   return (
     <View style={styles.root}>
-      <KeyboardAvoidingView enabled={avoid} behavior="padding" style={StyleSheet.absoluteFill}>
-        <View style={[styles.main, { marginLeft: main.x, marginTop: main.y, width: main.width }, avoid ? null : styles.fixed, avoid ? null : { height: main.height }]}
-          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={covered}
-        >
-          <Remote
-            connection={connection}
-            area={main}
-            row={row}
-            mirrored={mirrored}
-            entry={entry}
-            showField={!side}
-            apps={side ? undefined : {
-              motion: appsMotion,
-              onPull: () => setPulling(true),
-              onSettle: open => {
-                setPulling(false);
-                if (open) {
-                  triggerHaptic('selection');
-                  openPanel('apps');
-                }
-              },
-            }}
-          />
-        </View>
-      </KeyboardAvoidingView>
+      <View
+        style={entry.open ? above(main) : place(main)}
+        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={covered}
+      >
+        <Remote
+          connection={connection}
+          area={main}
+          row={row}
+          mirrored={mirrored}
+          entry={entry}
+          showField={!side}
+          apps={side ? undefined : {
+            motion: appsMotion,
+            onPull: () => setPulling(true),
+            onSettle: open => {
+              setPulling(false);
+              if (open) {
+                triggerHaptic('selection');
+                openPanel('apps');
+              }
+            },
+          }}
+        />
+      </View>
 
       {side ? (
-        <View style={[place(side), styles.clip]}>
+        <View style={[above(side), styles.clip]}>
           <Animated.View key={entry.open ? 'type' : beside} entering={PAGE_IN} style={styles.root}>
             {entry.open ? (
               <>
@@ -160,7 +175,7 @@ export function Shell() {
           </Sheet>
           {page ? (
             <Animated.View key={page} entering={PAGE_IN} exiting={PAGE_OUT} style={styles.page}>
-              <View style={[place(main), styles.clip]}>
+              <View style={[above(main), styles.clip]}>
                 <View style={styles.column}>{render(page)}</View>
               </View>
             </Animated.View>
@@ -173,8 +188,6 @@ export function Shell() {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: c.page },
-  main: { flex: 1 },
-  fixed: { flex: 0 },
   clip: { overflow: 'hidden' },
   page: { ...StyleSheet.absoluteFill, backgroundColor: c.page },
   column: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },

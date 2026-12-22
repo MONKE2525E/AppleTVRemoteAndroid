@@ -1,5 +1,5 @@
 import Renderer, { act } from 'react-test-renderer';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, DeviceEventEmitter, View } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
@@ -9,7 +9,7 @@ import { AddDevicePanel } from '../src/devices/AddDevicePanel';
 import { PullHandle } from '../src/remote/PullHandle';
 import { SwipePad } from '../src/remote/SwipePad';
 import { setInputMode, setRemoteSide } from '../src/settings/preferences';
-import { closePanels } from '../src/shell/panels';
+import { closePanels, openPanel } from '../src/shell/panels';
 import { Shell } from '../src/shell/Shell';
 import { Sheet, type SheetMotion } from '../src/ui/Sheet';
 
@@ -238,7 +238,7 @@ test('unfolded, apps sit beside the remote and swapping sides moves both', async
   expect(tree.root.findAllByProps({ accessibilityLabel: 'Open apps' })).toHaveLength(0);
   const lefts = () => tree.root.findAll(n => n.type === View).flatMap(n => {
     const style = Object.assign({}, ...[n.props.style].flat(Infinity).filter(Boolean));
-    return style.width === 420 && style.marginLeft !== undefined ? [style.marginLeft] : [];
+    return style.width === 420 && style.left !== undefined ? [style.left] : [];
   });
   expect(lefts()[0]).toBe(420);
   await act(async () => { setRemoteSide('left'); });
@@ -261,4 +261,38 @@ test('picking a device to add keeps the panel while it connects', async () => {
   await act(async () => { refuse(new Error('Refused')); });
   expect(NativeAppleTV.startPairing).toHaveBeenCalledWith('homepod');
   expect(text()).toContain('Enter the code on Den');
+});
+
+test('while typing, the text field stays above the keyboard and Android back ends it', async () => {
+  connect(device('roku'));
+  await render();
+  const listen = jest.spyOn(BackHandler, 'addEventListener');
+  await press('Type on TV');
+  const height = () => tree.root.findAll(n => n.type === View).map(n => Object.assign({}, ...[n.props.style].flat(Infinity).filter(Boolean)))
+    .find(style => style.width === 412 && style.left === 0)!.height;
+  expect(height()).toBe(915);
+  await act(async () => { DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { screenX: 0, screenY: 580, width: 412, height: 311 } }); });
+  expect(height()).toBe(580);
+  const back = listen.mock.calls.at(-1)![1] as () => boolean;
+  await act(async () => { expect(back()).toBe(true); });
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Text to send to TV' })).toHaveLength(0);
+  await act(async () => { DeviceEventEmitter.emit('keyboardDidHide', {}); });
+  expect(height()).toBe(915);
+});
+
+test('Android back leaves the add device screen after a device was picked', async () => {
+  connect(device('roku'));
+  appleTVStore.setDevices([device('roku')]);
+  appleTVStore.setDiscovered([device('homepod', { controllable: true, name: 'Attic' })]);
+  jest.mocked(NativeAppleTV.connect).mockRejectedValueOnce(new Error('Refused'));
+  await render();
+  const listen = jest.spyOn(BackHandler, 'addEventListener');
+  await act(async () => { openPanel('add'); });
+  const back = listen.mock.calls[0][1] as () => boolean;
+  await press('Attic, HomePod mini');
+  expect(text()).toContain('Enter the code on Attic');
+  const code = listen.mock.calls.at(-1)![1] as () => boolean;
+  await act(async () => { expect(code()).toBe(true); });
+  await act(async () => { expect(back()).toBe(true); });
+  expect(text()).not.toContain('Add device');
 });

@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { SCHEMES } from '../theme/schemes';
-import { useWallpaperPalettes } from '../theme/theme';
+import { useColors, useWallpaperPalettes } from '../theme/theme';
 import { Icon } from '../ui/Icon';
 import { Row, Section, SegmentedRow, SwitchRow, type Segment } from '../ui/List';
 import { Page } from '../ui/Page';
@@ -16,8 +16,9 @@ const MODES: readonly Segment<ThemeMode>[] = [
 
 function Swatch({ name, mode }: { name: SchemeName; mode: ThemeMode }) {
   const scheme = SCHEMES[name][mode];
+  const { well } = useColors();
   return (
-    <View style={styles.swatch}>
+    <View style={[styles.swatch, { borderColor: well }]}>
       <View style={[styles.half, { backgroundColor: scheme.primaryContainer }]} />
       <View style={styles.lower}>
         <View style={[styles.quarter, { backgroundColor: scheme.primary }]} />
@@ -66,7 +67,8 @@ export function ColourPanel({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  swatch: { width: 40, height: 40, borderRadius: 20, overflow: 'hidden' },
+  // The ring keeps the swatch whole on the selected row, which shares one of its colours.
+  swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, overflow: 'hidden' },
   half: { height: 20 },
   lower: { flexDirection: 'row', height: 20 },
   quarter: { width: 20 },
