@@ -3,6 +3,7 @@ package com.privateremote.appletv.gyro
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.sign
 import kotlin.math.sqrt
 
 /**
@@ -22,9 +23,21 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private val peak = DoubleArray(3)
     private val rate = DoubleArray(3)
 
-    /** Seconds since an upward swing slowed down, while it could still be a flick or standing up. -1 when there is none. */
-    private var raised = -1.0
+    /** Pitch away from where the phone rests, in degrees. Coming back to rest is never a command, however long it took. */
+    private var pose = 0.0
+
+    /** Seconds the upward swing in progress has been rising. */
+    private var rise = 0.0
+
+    // An upward swing that is big enough, until it turns out to be a flick, standing up, or the wind-up to a flick down.
     private var swinging = false
+    private var top = 0.0
+    private var dropping = false
+    private var slow = 0.0
+    private var fastestDrop = 0.0
+
+    /** Signs of swings already under way at the press. They belong to the movement before it. */
+    private var ignored: IntArray? = null
 
     // The movement that just fired, and how much of it has been undone.
     private var fired: String? = null
@@ -55,18 +68,28 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         rate[0] = dot(pitchAxis, x, y, z)
         rate[1] = dot(rollAxis, x, y, z)
         rate[2] = dot(yawAxis, x, y, z)
+        pose += rate[0] * dt * DEGREES
         quiet = if (rate.all { abs(it) < STILL }) quiet + dt else 0.0
+        // Settled somewhere new.
+        if (quiet > 3 && fired != "stand") pose = 0.0
+        val skip = ignored ?: IntArray(3) { if (abs(rate[it]) > 1.5) sign(rate[it]).toInt() else 0 }.also { ignored = it }
         if (fired != null) {
             swingBack(dt)
             return null
         }
         for (k in 0..2) {
-            if (k != 0 || !swinging) {
-                if (abs(rate[k]) < STILL || rate[k] * angle[k] < 0) { angle[k] = 0.0; peak[k] = 0.0 }
-                if (abs(rate[k]) < STILL) continue
+            if (rate[k] * skip[k] > STILL) continue
+            skip[k] = 0
+            if (k == 0 && swinging) continue
+            if (abs(rate[k]) < STILL || rate[k] * angle[k] < 0) {
+                angle[k] = 0.0
+                peak[k] = 0.0
+                if (k == 0) rise = 0.0
             }
+            if (abs(rate[k]) < STILL) continue
             angle[k] += rate[k] * dt * DEGREES
             peak[k] = max(peak[k], abs(rate[k]))
+            if (k == 0) rise += dt
         }
         if (swinging) return upOrStand(dt)
 
@@ -75,20 +98,44 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         return when {
             biggest == 1 && size >= 38 && peak[1] >= 6.5 -> fire("twist", 1)
             biggest == 2 && size >= 20 && peak[2] >= 4.6 -> fire(if (angle[2] > 0) "left" else "right", 2)
-            biggest == 0 && angle[0] <= -20 && peak[0] >= 4.8 -> fire("down", 0)
-            biggest == 0 && angle[0] >= 28 && peak[0] >= 2.5 -> { swinging = true; raised = 0.0; null }
+            biggest == 0 && angle[0] <= -20 && peak[0] >= DOWN_RATE && pose <= -BELOW_REST -> fire("down", 0)
+            biggest == 0 && angle[0] >= 28 && peak[0] >= 2.5 && pose >= 20 -> {
+                swinging = true
+                top = pose
+                null
+            }
             else -> null
         }
     }
 
-    /** A flick up snaps back at once. A phone that was stood up stays there. */
+    /**
+     * A flick up drops back by a good part of its height. A phone that was stood up stays there, give or take a wobble.
+     * A weak swing up that is followed by a bigger one down was the wind-up to a flick down.
+     */
     private fun upOrStand(dt: Double): String? {
+        if (!dropping && rate[0] >= STILL) {
+            angle[0] += rate[0] * dt * DEGREES
+            peak[0] = max(peak[0], rate[0])
+            rise += dt
+        }
+        top = max(top, pose)
+        if (rate[0] < STILL) slow += dt
+        val drop = top - pose
+        if (drop > 0) dropping = true
+        fastestDrop = max(fastestDrop, -rate[0])
         val flicked = peak[0] >= 4.2
-        if (rate[0] < -1.2) return if (flicked) fire("up", 0) else reset()
-        if (rate[0] >= STILL) return null
-        raised += dt
-        if (raised < 0.15) return null
-        return if (angle[0] >= 55) fire("stand", 0) else if (flicked) fire("up", 0) else reset()
+
+        if (drop >= max(15.0, 0.3 * top)) {
+            val strong = peak[0] >= 5.5 && angle[0] >= 40
+            if (!strong && pose <= -BELOW_REST && fastestDrop >= DOWN_RATE && (!flicked || drop > 1.5 * angle[0])) {
+                return fire("down", 0, -1, drop, 0.0)
+            }
+            if (!strong && rate[0] <= -STILL) return null
+            return if (flicked) fire("up", 0, 1, top, drop) else reset()
+        }
+        if (slow < 0.22) return null
+        val fast = rise < 0.22 && peak[0] >= 7.5
+        return if (top >= 55 && !fast) fire("stand", 0, 1, top, drop) else if (flicked) fire("up", 0, 1, top, drop) else reset()
     }
 
     private fun swingBack(dt: Double) {
@@ -100,12 +147,12 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         if (returned || fired != "stand" && quiet > 0.8) { fired = null; reset() }
     }
 
-    private fun fire(name: String, k: Int): String {
+    private fun fire(name: String, k: Int, direction: Int = if (angle[k] > 0) 1 else -1, size: Double = abs(angle[k]), undone: Double = 0.0): String {
         fired = name
         axis = k
-        sign = if (angle[k] > 0) 1 else -1
-        amount = abs(angle[k])
-        back = 0.0
+        sign = direction
+        amount = size
+        back = undone
         reset()
         return name
     }
@@ -113,8 +160,11 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private fun reset(): String? {
         angle.fill(0.0)
         peak.fill(0.0)
+        rise = 0.0
         swinging = false
-        raised = -1.0
+        dropping = false
+        slow = 0.0
+        fastestDrop = 0.0
         return null
     }
 
@@ -125,6 +175,8 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
 
     private companion object {
         const val STILL = 0.6
+        const val DOWN_RATE = 5.0
+        const val BELOW_REST = 20
         const val DEGREES = 180 / PI
         fun length(v: FloatArray) = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         fun unit(v: FloatArray) = length(v).let { n -> FloatArray(3) { v[it] / n } }

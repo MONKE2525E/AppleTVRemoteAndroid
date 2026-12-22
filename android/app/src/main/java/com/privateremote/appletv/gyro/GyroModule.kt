@@ -67,13 +67,30 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
         val press = presses.incrementAndGet()
         handler.post {
             detector = null
+            rows.setLength(0)
+            gyroSamples = 0
+            keeping = true
             startedAt = now
             listeningTo = press
         }
     }
 
     override fun stopListening() {
-        presses.incrementAndGet()
+        val press = presses.getAndIncrement()
+        val rotation = screenRotation()
+        handler.post {
+            if (listeningTo != press) return@post
+            listeningTo = -1
+            keeping = false
+            if (gyroSamples > 0) runCatching { keepPress(rotation) }
+        }
+    }
+
+    /** The last 300 presses, with what fired, so a wrong command can be traced afterwards. */
+    private fun keepPress(rotation: Int) {
+        val folder = File(reactApplicationContext.getExternalFilesDir(null), "gyro-live").apply { mkdirs() }
+        File(folder, "${System.currentTimeMillis()}.csv").writeText("# {\"label\":\"live\"}\n# screenRotation=$rotation\nsensor,us,x,y,z,w\n$rows")
+        folder.listFiles().orEmpty().sortedBy { it.name }.dropLast(300).forEach { it.delete() }
     }
 
     /** Any later press or release changes the count, which stops this at once, even with samples still queued. */
@@ -84,6 +101,7 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
         val current = detector ?: GyroDetector(held, screenRotation()).also { detector = it; lastSample = event.timestamp }
         val movement = current.add(event.values[0], event.values[1], event.values[2], (event.timestamp - lastSample) / 1e9)
         lastSample = event.timestamp
+        if (movement != null) rows.append("# fired ").append((event.timestamp - startedAt) / 1000).append(' ').append(movement).append('\n')
         if (movement == null || listeningTo != presses.get()) return
         reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("gyroMovement", movement)
     }
