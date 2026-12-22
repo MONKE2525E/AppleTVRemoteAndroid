@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 class AppleTVModule(reactContext: ReactApplicationContext) :
     NativeAppleTVSpec(reactContext), AppleTVListener {
 
-    private val moduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val moduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + logUncaught("AppleTVModule"))
     private var binder: AppleTVService.LocalBinder? = null
     private var lastArtworkSignature: Int? = null
     @Volatile private var pendingStartDiscovery = false
@@ -109,11 +109,15 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
     override fun connect(deviceId: String, promise: Promise) = launchPromise(promise) {
         requireController().connect(deviceId)
     }
+    override fun cancelConnect(promise: Promise) = launchPromise(promise) {
+        requireController().cancelConnect()
+    }
     override fun transferPlayback(targetDeviceId: String, promise: Promise) = launchPromise(promise) {
         try {
             requireController().transferPlayback(targetDeviceId)
         } catch (e: Exception) {
-            onCommandError("transferPlayback", errorCode(e))
+            // Connection failures are already shown to the user.
+            if (e !is ConnectFailure && e !is VpnConnectionFailure) onCommandError("transferPlayback", failureCode(e))
             throw e
         }
     }
@@ -198,18 +202,13 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
                     else -> promise.resolve(null)
                 }
             } catch (e: Exception) {
-                promise.reject(errorCode(e), e.message, e)
+                // No throwable: its stack and causes can carry addresses.
+                promise.reject(failureCode(e), withoutAddresses(e.message))
             }
         }
     }
 
-    private fun errorCode(error: Exception): String = when (error) {
-        is TargetUnsupportedException -> "TARGET_UNSUPPORTED"
-        is TransferUnsupportedException -> "TRANSFER_UNSUPPORTED"
-        is UnknownTargetException -> "UNKNOWN_TARGET"
-        is TransferFailure -> error.code
-        else -> error.javaClass.simpleName
-    }
+    private fun isPaired(device: AppleTvDevice) = controller()?.isPaired(device) == true
 
     private fun emit(eventName: String, params: WritableMap?) {
         reactApplicationContext
@@ -227,11 +226,11 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
     }
 
     override fun onDevicesChanged(devices: List<AppleTvDevice>) {
-        emit("devicesChanged", Arguments.createMap().apply { putArray("devices", devices.devicesToWritableArray()) })
+        emit("devicesChanged", Arguments.createMap().apply { putArray("devices", devices.devicesToWritableArray(::isPaired)) })
     }
 
     override fun onConnectionChanged(state: ConnectionState) {
-        emit("connectionChanged", state.toWritableMap())
+        emit("connectionChanged", state.toWritableMap(::isPaired))
     }
 
     override fun onPlaybackChanged(playback: NowPlaying?) {

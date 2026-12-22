@@ -197,4 +197,70 @@ class RokuRemoteTest {
             executor.shutdownNow()
         }
     }
+
+    private fun serve(server: ServerSocket, vararg replies: String): java.util.concurrent.Future<List<String>> {
+        val executor = Executors.newSingleThreadExecutor()
+        return executor.submit<List<String>> {
+            val lines = mutableListOf<String>()
+            server.soTimeout = 1000
+            try {
+                var index = 0
+                while (true) server.accept().use { client ->
+                    val input = client.getInputStream().bufferedReader()
+                    lines.add(requireNotNull(input.readLine()))
+                    while (input.readLine()?.isNotEmpty() == true) { }
+                    val reply = replies[minOf(index++, replies.lastIndex)]
+                    client.getOutputStream().apply { write(reply.toByteArray()); flush() }
+                }
+            } catch (_: SocketTimeoutException) { }
+            lines
+        }.also { executor.shutdown() }
+    }
+
+    private fun reply(status: String, body: String = "") =
+        "HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+
+    private fun remote(port: Int) =
+        RokuRemote(AppleTvDevice("Roku", "127.0.0.1", port, identifier = "roku:test"), port)
+
+    @Test fun `a refused command is not sent again`() {
+        ServerSocket(0).use { server ->
+            val requests = serve(server, reply("403 Forbidden"))
+            val roku = remote(server.localPort)
+            runBlocking {
+                repeat(5) {
+                    assertEquals(403, runCatching { roku.press("UP") }.exceptionOrNull().let { (it as RokuHttpException).statusCode })
+                }
+            }
+            assertEquals(listOf("POST /keypress/Up HTTP/1.1"), requests.get(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun `a keypress that may have arrived is never repeated but a query is`() {
+        ServerSocket(0).use { server ->
+            // An empty reply drops the connection after the request was read.
+            val requests = serve(server, "", "", reply("200 OK", "<apps/>"))
+            val roku = remote(server.localPort)
+            runBlocking {
+                assertTrue(runCatching { roku.press("UP") }.isFailure)
+                assertEquals(emptyList<Any>(), roku.apps())
+            }
+            assertEquals(listOf("POST /keypress/Up HTTP/1.1", "GET /query/apps HTTP/1.1", "GET /query/apps HTTP/1.1"),
+                requests.get(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun `a refused connection is reported as never delivered`() {
+        val port = ServerSocket(0).use { it.localPort }
+        assertThrows(RokuNotDelivered::class.java) { runBlocking { remote(port).press("UP") } }
+    }
+
+    @Test fun `device info exposes the control mode`() {
+        ServerSocket(0).use { server ->
+            serve(server, reply("200 OK", "<device-info><serial-number>test</serial-number><ecp-setting-mode>limited</ecp-setting-mode></device-info>"))
+            val info = runBlocking { remote(server.localPort).probe() }
+            assertEquals("limited", info.controlMode)
+            assertEquals("roku:test", info.device.identifier)
+        }
+    }
 }

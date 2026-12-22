@@ -2,6 +2,7 @@ package com.privateremote.appletv.appletv
 
 import android.content.Context
 import dev.atvremote.protocol.discovery.AppleTvDevice
+import dev.atvremote.protocol.discovery.DeviceKind
 import dev.atvremote.protocol.hap.Credentials
 
 /**
@@ -48,6 +49,14 @@ class CredentialStore(context: Context) {
             ?.let(AppleTvSecureStore::decrypt)
             ?.let { runCatching { Credentials.parse(it) }.getOrNull() }
 
+    /** Presence only, so listing devices does not decrypt anything. */
+    fun hasCredentials(device: AppleTvDevice): Boolean = when {
+        device.isRoku -> true
+        device.isFireTv -> prefs.contains("firetv:${device.credentialKey}")
+        device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY -> isAirPlayPaired(device.credentialKey)
+        else -> prefs.contains(companionKey(device.credentialKey))
+    }
+
     fun isAirPlayPaired(deviceKey: String): Boolean = prefs.contains(airplayKey(deviceKey))
 
     fun forgetAirPlay(deviceKey: String) {
@@ -78,9 +87,16 @@ class CredentialStore(context: Context) {
         }
 
     fun forgetDevice(deviceKey: String) {
-        prefs.edit().remove("firetv:$deviceKey").apply()
+        prefs.edit().remove("firetv:$deviceKey").remove("routed:$deviceKey").apply()
         forgetCompanion(deviceKey)
         forgetAirPlay(deviceKey)
+    }
+
+    /** Devices reached through a router, for which the same-subnet check does not apply. */
+    fun isRouted(deviceKey: String): Boolean = prefs.getBoolean("routed:$deviceKey", false)
+
+    fun setRouted(deviceKey: String, routed: Boolean) {
+        prefs.edit().putBoolean("routed:$deviceKey", routed).apply()
     }
 
     // ------------------------------------------------- last-device identity
@@ -111,7 +127,10 @@ class CredentialStore(context: Context) {
             port = port,
             model = prefs.getString(LAST_MODEL, null),
             identifier = prefs.getString(LAST_IDENTIFIER, null),
-            kind = dev.atvremote.protocol.discovery.DeviceKind.entries.firstOrNull { it.wireValue == prefs.getString(LAST_KIND, null) }
+            // Releases before "fire_tv" saved Fire TV records as another kind.
+            kind = dev.atvremote.protocol.discovery.DeviceKind.entries.firstOrNull {
+                it.wireValue == prefs.getString(LAST_KIND, null) && prefs.getString(LAST_IDENTIFIER, null)?.startsWith("firetv:") != true
+            }
                 ?: dev.atvremote.protocol.discovery.classifyDevice(prefs.getString(LAST_MODEL, null), prefs.getString(LAST_IDENTIFIER, null)),
             outputUid = prefs.getString(LAST_OUTPUT_UID, null),
             airplayPort = prefs.getInt(LAST_AIRPLAY_PORT, 7000),

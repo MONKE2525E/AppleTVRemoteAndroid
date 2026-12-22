@@ -60,8 +60,8 @@ class Ap2Session(
 
     suspend fun connect() {
         val conn = AirPlayConnection(host, port)
-        conn.connect()
         connection = conn
+        conn.connect()
 
         Log.d { "ap2: control connected" }
         val verifier = if (credentials == null) AirPlayAuth.transient(conn) else AirPlayAuth.verify(conn, credentials)

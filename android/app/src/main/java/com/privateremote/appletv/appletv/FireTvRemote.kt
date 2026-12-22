@@ -94,7 +94,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         val urlHost = if (device.address.contains(':')) "[${device.address}]" else device.address
         val conn = URL("https://$urlHost:${device.port}$path").openConnection() as HttpsURLConnection
-        try {
+        try { closeOnCancellation({ conn.disconnect() }) {
             conn.sslSocketFactory = ssl.socketFactory
             conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
             conn.connectTimeout = 4000
@@ -124,6 +124,6 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
                 }
                 bytes.toString("UTF-8")
             }
-        } finally { conn.disconnect() }
+        } } finally { conn.disconnect() }
     }
 }

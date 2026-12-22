@@ -24,6 +24,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
@@ -34,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -62,6 +66,10 @@ class AppleTVController(
     private var firePairing: FireTvRemote? = null
     @Volatile private var roku: RokuRemote? = null
     private val store = CredentialStore(appContext)
+    private val refresher = DeviceRefresher(appContext, store)
+    private val attempts = ConnectAttempts()
+    /** Set when a Roku refuses a command; nothing more is sent until the next connect. */
+    @Volatile private var rokuBlocked: ConnectFailure? = null
     private val deviceName = "Android Remote"
     private val artworkLookup = ArtworkLookup(appContext)
     private var artworkJob: Job? = null
@@ -77,6 +85,23 @@ class AppleTVController(
     }
 
     private val devicesById = ConcurrentHashMap<String, AppleTvDevice>()
+    @Volatile private var listedDevices = emptyList<AppleTvDevice>()
+
+    private fun publishDevices(devices: List<AppleTvDevice>) {
+        listedDevices = devices
+        listener?.onDevicesChanged(devices)
+    }
+
+    fun isPaired(device: AppleTvDevice): Boolean = store.hasCredentials(device)
+
+    /** Resends `paired` after stored credentials change. */
+    private fun republishPairing(deviceKey: String) {
+        if (listedDevices.isNotEmpty()) publishDevices(listedDevices)
+        attempts.locked {
+            val state = connectionState
+            if (state is ConnectionState.Failed && state.device?.credentialKey == deviceKey) publishConnection(state)
+        }
+    }
 
     @Volatile private var remote: AppleTvRemote? = null
     @Volatile private var ap2: Ap2Session? = null
@@ -86,7 +111,6 @@ class AppleTVController(
     private var volumeBeforeMute: Double? = null
     private val volumeGate = Mutex()
     private val buttonGate = Mutex()
-    private val connectionGate = Mutex()
     private val textFocusGate = TextFocusGate()
 
     private var discoveryJob: Job? = null
@@ -142,11 +166,11 @@ class AppleTVController(
                                     }
                                     devicesById[merged.credentialKey] = merged
                                     results[merged.credentialKey] = merged
-                                    listener?.onDevicesChanged(results.values.toList())
+                                    publishDevices(results.values.toList())
                                 } else {
                                     devicesById[discovered.credentialKey] = discovered
                                     results[discovered.credentialKey] = discovered
-                                    listener?.onDevicesChanged(results.values.toList())
+                                    publishDevices(results.values.toList())
                                 }
                             }
                         }
@@ -194,7 +218,7 @@ class AppleTVController(
                                     devicesById[device.credentialKey] = device
                                     results[device.credentialKey] = device
                                 }
-                                listener?.onDevicesChanged(results.values.toList())
+                                publishDevices(results.values.toList())
                             }
                         }
                         launch {
@@ -261,8 +285,10 @@ class AppleTVController(
             require(device.credentialKey == deviceId) { "Pairing device changed" }
             val (token, certificate) = fire.completePairing(pin)
             store.saveFireTv(deviceId, token, certificate)
+            republishPairing(deviceId)
             closePairing()
-            try { connect(deviceId) } catch (e: CancellationException) { throw e }
+            try { connect(deviceId) } catch (e: ConnectCancelled) { Log.i(TAG, "Connect cancelled after pairing") }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Fire TV pairing succeeded but connection failed", e) }
             return true
         }
@@ -275,9 +301,12 @@ class AppleTVController(
             throw connectionFailure(e)
         }
         store.saveCompanion(device.credentialKey, credentials)
+        republishPairing(device.credentialKey)
         closePairing()
         try {
             connect(deviceId)
+        } catch (e: ConnectCancelled) {
+            Log.i(TAG, "Connect cancelled after pairing")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -330,6 +359,7 @@ class AppleTVController(
             throw connectionFailure(e)
         }
         store.saveAirPlay(device.credentialKey, credentials)
+        republishPairing(device.credentialKey)
         closeAirPlayPairing()
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
             connect(device.credentialKey)
@@ -347,11 +377,13 @@ class AppleTVController(
         airplayPairingDevice = null
     }
 
-    private fun connectionFailure(error: Exception): Exception {
+    private fun connectionFailure(error: Exception): Exception =
+        unreachableFailure(vpnConnectionFailure(error, vpnIsDefault()))
+
+    private fun vpnIsDefault(): Boolean {
         val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val vpnActive = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        return connectivity.getNetworkCapabilities(connectivity.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        return vpnConnectionFailure(error, vpnActive)
     }
 
     // -------------------------------------------------------- connection
@@ -372,80 +404,94 @@ class AppleTVController(
         catch (e: Exception) { throw TransferFailure("ROUTING_FAILED", e.message ?: "Could not request playback output") }
     }
 
-    suspend fun connect(deviceId: String) = connectionGate.withLock {
+    /** The user's own choice: it interrupts any other attempt and resumes auto-reconnect. */
+    suspend fun connect(deviceId: String) {
+        userCancelled = false
+        autoReconnectJob?.cancel()
+        attempt(deviceId, preempt = true)
+    }
+
+    /** Stops connecting at once. Pairing and the saved device are kept. */
+    fun cancelConnect() {
+        userCancelled = true
+        autoReconnectJob?.cancel()
+        attempts.cancelAll {
+            closeSessions()
+            publishConnection(ConnectionState.Disconnected)
+        }
+    }
+
+    private fun closeSessions() {
+        textFocusGate.clear()
+        nowPlayingJob?.cancel()
+        currentDevice = null
+        remote?.onDisconnect = null
+        ap2?.onDisconnect = null
+        runCatching { remote?.close() }
+        runCatching { ap2?.close() }
+        remote = null
+        ap2 = null
+        roku?.close()
+        roku = null
+        rokuBlocked = null
+        fireTv = null
+        lastNowPlaying = null
+        lastCapabilities = null
+        listener?.onPlaybackChanged(null)
+    }
+
+    private suspend fun attempt(deviceId: String, preempt: Boolean) = attempts.run(deviceId, preempt) {
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
         if (!device.controllable) throw TargetUnsupportedException()
-        if (store.loadLastDevice()?.credentialKey?.let { it != deviceId } == true) store.clearLastDevice()
-        if (currentDevice?.credentialKey != deviceId) {
-            autoReconnectJob?.cancel()
-            nowPlayingJob?.cancel()
-            remote?.onDisconnect = null
-            ap2?.onDisconnect = null
-            runCatching { remote?.close() }
-            runCatching { ap2?.close() }
-            roku?.close()
-            remote = null
-            ap2 = null
-            roku = null
-            fireTv = null
-            currentDevice = null
-            lastNowPlaying = null
-            lastCapabilities = null
-            listener?.onPlaybackChanged(null)
+        attempts.commit {
+            rokuBlocked = null
+            if (store.loadLastDevice()?.credentialKey?.let { it != deviceId } == true) store.clearLastDevice()
+            if (currentDevice?.credentialKey != deviceId) closeSessions()
         }
+        val network = readNetworkState(appContext)
+        var seen = false
         try {
-            retryConnection(beforeRetry = {
-                // Saved Companion ports and addresses can change while the app is closed.
-                if (!device.isRoku) {
-                    try {
-                        if (device.isFireTv) {
-                            coroutineScope {
-                                val fireIdentities = FireTvIdentities(store::loadFireTvAlias, store::saveFireTvAlias) { store.loadFireTv(it) != null }
-                                val matched = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-                                val found: (AppleTvDevice) -> Unit = { discovered ->
-                                    val found = fireIdentities.resolve(discovered)
-                                    devicesById[found.credentialKey] = found
-                                    if (found.credentialKey == deviceId) matched.add(found.address)
-                                }
-                                coroutineScope {
-                                    val multicastFound: (AppleTvDevice) -> Unit = { advertised ->
-                                        launch {
-                                            val certificate = try { probeFireTv(advertised.address, allowActivation = false) }
-                                            catch (e: CancellationException) { throw e }
-                                            catch (_: Exception) { null }
-                                            certificate?.let(found)
-                                            found(advertised)
-                                        }
-                                    }
-                                    launch { fireDiscovery.scan(3000, multicastFound) }
-                                    launch { fireDialDiscovery.scan(3000, multicastFound) }
-                                }
-                                fireSubnetDiscovery.scan(matched.toSet(), found)
-                            }
-                        } else discovery.scan(3000) { found -> devicesById[found.credentialKey] = found }
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { Log.w(TAG, "Reconnect discovery failed", e) }
-                }
-            }) {
+            val saved = store.loadLastDevice()?.credentialKey == deviceId
+            if (isWrongNetwork(network, device.address, saved, store.isRouted(deviceId))) {
+                throw ConnectFailure(ConnectCode.WRONG_NETWORK)
+            }
+            retryConnection(
+                // Saved ports and addresses can change while the app is closed.
+                beforeRetry = {
+                    refresher.find(deviceFor(deviceId) ?: device)?.let { found ->
+                        seen = true
+                        devicesById[deviceId] = found
+                    }
+                },
+                worthRetrying = { e -> seen || e !is IOException || refresher.acceptsTcp(deviceFor(deviceId) ?: device) },
+            ) {
                 try { connectDevice(deviceId) }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { throw connectionFailure(e) }
+                catch (e: Exception) { throw vpnConnectionFailure(e, vpnIsDefault()) }
             }
+            // A VPN hides the real route, so it proves nothing about the home network.
+            if (!network.vpnActive) store.setRouted(deviceId, isOffSubnet(deviceFor(deviceId)?.address ?: device.address, network.subnets))
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
-            if (e is FireTvAuthenticationException) store.forgetDevice(deviceId)
-            val stale = e is HapException || e is FireTvAuthenticationException || (device.isFireTv && store.loadFireTv(deviceId) == null) || (!device.isFireTv && device.kind == DeviceKind.APPLE_TV && store.loadCompanion(deviceId) == null)
-            publishConnection(ConnectionState.Failed(
-                deviceFor(deviceId) ?: device, e.message ?: "connect failed", stale, !stale,
-            ))
-            throw e
+            if (e is FireTvAuthenticationException) { store.forgetDevice(deviceId); republishPairing(deviceId) }
+            val stale = e !is ConnectFailure && (e is HapException || e is FireTvAuthenticationException ||
+                (device.isFireTv && store.loadFireTv(deviceId) == null) ||
+                (device.kind == DeviceKind.APPLE_TV && store.loadCompanion(deviceId) == null))
+            val failure = connectFailure(e, stale)
+            val code = failureCode(failure)
+            attempts.commit {
+                publishConnection(ConnectionState.Failed(
+                    deviceFor(deviceId) ?: device, withoutAddresses(failure.message), stale,
+                    !stale && code != ConnectCode.WRONG_NETWORK.name && !code.startsWith("ROKU_"), code,
+                ))
+            }
+            throw failure
         }
     }
 
     private suspend fun connectDevice(deviceId: String) {
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
         textFocusGate.clear()
-        if (currentDevice?.credentialKey != deviceId) autoReconnectJob?.cancel()
         if (device.isFireTv) {
             connectFireTv(device)
             return
@@ -458,25 +504,13 @@ class AppleTVController(
             connectAirPlay(device)
             return
         }
-        nowPlayingJob?.cancel()
-        ap2?.onDisconnect = null
-        runCatching { ap2?.close() }
-        ap2 = null
-        roku?.close()
-        roku = null
-        fireTv = null
         val credentials = store.loadCompanion(device.credentialKey)
-            ?: throw IllegalStateException("Not paired with ${device.name}")
-        volumeBeforeMute = null
-        lastCapabilities = null
-        lastNowPlaying = null
-        listener?.onPlaybackChanged(null)
-        val previous = remote
-        remote = null
-        previous?.onDisconnect = null
-        runCatching { previous?.close() }
-
-        publishConnection(ConnectionState.Connecting(device))
+            ?: throw IllegalStateException("Not paired with this TV")
+        attempts.commit {
+            closeSessions()
+            volumeBeforeMute = null
+            publishConnection(ConnectionState.Connecting(device))
+        }
         val r = AppleTvRemote(device.address, device.port, credentials, scope, deviceName)
         val textFocusSession = textFocusGate.start()
         try {
@@ -494,52 +528,49 @@ class AppleTVController(
             }
             closeOnCancellation({ r.close() }) { r.connect() }
 
-            remote = r
-            currentDevice = device
-            store.saveLastDevice(device)
-            reconnectCount = 0
-            publishConnection(ConnectionState.Connected(device, store.isAirPlayPaired(device.credentialKey)))
-            startNowPlaying(device)
+            attempts.commit {
+                remote = r
+                currentDevice = device
+                store.saveLastDevice(device)
+                reconnectCount = 0
+                publishConnection(ConnectionState.Connected(device, store.isAirPlayPaired(device.credentialKey)))
+                startNowPlaying(device)
+            }
         } catch (e: Exception) {
             textFocusGate.clear(textFocusSession)
             r.onDisconnect = null
             runCatching { r.close() }
             if (e is CancellationException) throw e
-            remote = null
+            if (remote === r) remote = null
             // Pair-verify only fails when the stored credentials are no
             // longer accepted (pairing removed on the TV) -- drop them so
             // the next attempt pairs fresh instead of failing forever.
             val stale = e is HapException
-            if (stale) store.forgetDevice(device.credentialKey)
+            if (stale) { store.forgetDevice(device.credentialKey); republishPairing(device.credentialKey) }
             throw e
         }
     }
 
     private suspend fun connectAirPlay(device: AppleTvDevice) {
-        nowPlayingJob?.cancel()
-        remote?.onDisconnect = null
-        ap2?.onDisconnect = null
-        runCatching { remote?.close() }
-        runCatching { ap2?.close() }
-        remote = null
-        roku?.close()
-        roku = null
-        ap2 = null
-        currentDevice = null
-        lastNowPlaying = null
-        listener?.onPlaybackChanged(null)
-        publishConnection(ConnectionState.Connecting(device))
         val session = Ap2Session(device.address, store.loadAirPlay(device.credentialKey), scope, deviceName, device.airplayPort)
         session.onNowPlaying = { if (ap2 === session) publishMrpPlayback(session, it) }
         session.onDisconnect = { error -> if (ap2 === session) handleDisconnect(device, error) }
-        ap2 = session
+        attempts.commit {
+            closeSessions()
+            publishConnection(ConnectionState.Connecting(device))
+            ap2 = session
+        }
         try {
-            withTimeout(15_000) { session.connect() }
-            currentDevice = device
-            store.saveLastDevice(device)
-            lastCapabilities = MediaCapabilities(play = true, pause = true, nextTrack = true, previousTrack = true, volume = true)
-            listener?.onCapabilitiesChanged(lastCapabilities!!)
-            publishConnection(ConnectionState.Connected(device, true))
+            closeOnCancellation({ session.close() }) {
+                withTimeoutOrNull(15_000) { session.connect() } ?: throw SocketTimeoutException("Connection to TV timed out")
+            }
+            attempts.commit {
+                currentDevice = device
+                store.saveLastDevice(device)
+                lastCapabilities = MediaCapabilities(play = true, pause = true, nextTrack = true, previousTrack = true, volume = true)
+                listener?.onCapabilitiesChanged(lastCapabilities!!)
+                publishConnection(ConnectionState.Connected(device, true))
+            }
         } catch (e: Exception) {
             session.onDisconnect = null
             session.close()
@@ -550,82 +581,129 @@ class AppleTVController(
 
     private suspend fun connectFireTv(device: AppleTvDevice) {
         val (token, certificate) = store.loadFireTv(device.credentialKey) ?: throw IllegalStateException("Not paired with Fire TV")
-        publishConnection(ConnectionState.Connecting(device))
+        attempts.commit { publishConnection(ConnectionState.Connecting(device)) }
         val candidate = FireTvRemote(device, certificate, token)
         candidate.verify()
-        nowPlayingJob?.cancel()
-        remote?.onDisconnect = null
-        ap2?.onDisconnect = null
-        runCatching { remote?.close() }
-        runCatching { ap2?.close() }
-        remote = null
-        ap2 = null
-        roku = null
-        fireTv = candidate
-        currentDevice = device
-        store.saveLastDevice(device)
-        lastNowPlaying = null
-        lastCapabilities = MediaCapabilities(play = true, pause = true)
-        listener?.onCapabilitiesChanged(lastCapabilities!!)
-        listener?.onPlaybackChanged(null)
-        publishConnection(ConnectionState.Connected(device, true))
+        attempts.commit {
+            closeSessions()
+            fireTv = candidate
+            currentDevice = device
+            store.saveLastDevice(device)
+            lastCapabilities = MediaCapabilities(play = true, pause = true)
+            listener?.onCapabilitiesChanged(lastCapabilities!!)
+            publishConnection(ConnectionState.Connected(device, true))
+        }
     }
 
     private suspend fun connectRoku(device: AppleTvDevice) {
-        nowPlayingJob?.cancel()
-        roku?.close()
-        roku = null
-        publishConnection(ConnectionState.Connecting(device))
-        try {
-            val candidate = RokuRemote(device)
-            val verified = candidate.verify()
+        attempts.commit {
             nowPlayingJob?.cancel()
-            remote?.onDisconnect = null
-            ap2?.onDisconnect = null
-            runCatching { remote?.close() }
-            runCatching { ap2?.close() }
-            remote = null
-            ap2 = null
-            lastNowPlaying = null
+            roku?.close()
+            roku = null
+            publishConnection(ConnectionState.Connecting(device))
+        }
+        val candidate = RokuRemote(device)
+        val info = try { candidate.probe() }
+        catch (e: RokuHttpException) {
+            if (e.statusCode != 401 && e.statusCode != 403) throw e
+            throw ConnectFailure(ConnectCode.ROKU_CONTROL_DISABLED, e)
+        }
+        rokuControlFailure(info.controlMode)?.let { throw ConnectFailure(it) }
+        val verified = info.device
+        // Another Roku may have taken over the saved address.
+        if (verified.credentialKey != device.credentialKey) throw IOException("A different device answered")
+        attempts.commit {
+            closeSessions()
             volumeBeforeMute = null
             rokuMuted = false
             roku = candidate
-            fireTv = null
             currentDevice = verified
             store.saveLastDevice(verified)
             lastCapabilities = MediaCapabilities(play = true, pause = true, volume = true)
             listener?.onCapabilitiesChanged(lastCapabilities!!)
-            listener?.onPlaybackChanged(null)
             publishConnection(ConnectionState.Connected(verified, true, candidate.sessionId))
-            nowPlayingJob = scope.launch {
-                var failures = 0
-                while (isActive && roku === candidate) {
-                    try {
-                        val np = candidate.playback()
-                        if (roku !== candidate) break
-                        failures = 0
-                        lastNowPlaying = np
-                        listener?.onPlaybackChanged(np)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) {
-                        Log.w(TAG, "Roku playback query failed", e)
-                        if (++failures == 3) {
-                            lastNowPlaying = null
-                            listener?.onPlaybackChanged(null)
-                        }
-                    }
-                    delay(if (failures == 0) 2000 else 5000)
-                }
-            }
-        } catch (e: Exception) {
-            throw e
+            pollRoku(verified, candidate)
         }
+    }
+
+    private fun pollRoku(device: AppleTvDevice, candidate: RokuRemote) {
+        nowPlayingJob = scope.launch {
+            var failures = 0
+            while (isActive && roku === candidate) {
+                try {
+                    val np = candidate.playback()
+                    if (roku !== candidate) break
+                    failures = 0
+                    lastNowPlaying = np
+                    listener?.onPlaybackChanged(np)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    Log.w(TAG, "Roku playback query failed", e)
+                    if (++failures == 3) {
+                        lastNowPlaying = null
+                        listener?.onPlaybackChanged(null)
+                    }
+                    // Outside this job: reconnecting cancels it.
+                    if (failures % 6 == 3) scope.launch { followRoku(device, candidate) }
+                }
+                delay(if (failures == 0) 2000 else 5000)
+            }
+        }
+    }
+
+    /** Reconnects only if the same Roku now answers at another address. */
+    private suspend fun followRoku(device: AppleTvDevice, candidate: RokuRemote) {
+        val found = refresher.find(device) ?: return
+        if (found.address == device.address || roku !== candidate) return
+        devicesById[device.credentialKey] = found
+        try { attempt(device.credentialKey, preempt = false) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w(TAG, "Roku moved but could not be reconnected", e) }
+    }
+
+    /** Sends a Roku command once; it is repeated only if it certainly never reached the TV. */
+    private suspend fun rokuSend(target: RokuRemote, resend: Boolean = true, block: suspend RokuRemote.() -> Unit) {
+        try {
+            target.block()
+        } catch (e: RokuHttpException) {
+            if (e.statusCode != 401 && e.statusCode != 403) throw e
+            throw blockRoku(target, e)
+        } catch (e: RokuNotDelivered) {
+            val device = currentDevice
+            if (roku !== target || device == null) throw rokuBlocked ?: e
+            attempt(device.credentialKey, preempt = false)
+            val revived = roku
+            if (!resend || revived == null) throw ConnectFailure(ConnectCode.UNREACHABLE, e)
+            rokuSend(revived, resend = false, block)
+        }
+    }
+
+    /** Publishes the refusal once and ends the session. */
+    private suspend fun blockRoku(target: RokuRemote, cause: RokuHttpException): ConnectFailure {
+        if (roku !== target) return rokuBlocked ?: ConnectFailure(ConnectCode.OTHER, cause)
+        // Limited mode still answers queries; disabled refuses them too.
+        val code = try { rokuControlFailure(target.probe().controlMode) ?: ConnectCode.ROKU_CONTROL_LIMITED }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { ConnectCode.ROKU_CONTROL_DISABLED }
+        val failure = ConnectFailure(code, cause)
+        attempts.locked {
+            val device = currentDevice
+            if (roku === target && device != null) {
+                nowPlayingJob?.cancel()
+                target.close()
+                roku = null
+                rokuBlocked = failure
+                listener?.onPlaybackChanged(null)
+                publishConnection(ConnectionState.Failed(device, code.reason, false, false, code.name))
+            }
+        }
+        return rokuBlocked ?: failure
     }
 
     private var autoReconnectJob: Job? = null
 
     private fun handleDisconnect(device: AppleTvDevice, error: Throwable?) {
-        if (currentDevice?.credentialKey != device.credentialKey) return
+        if (userCancelled || currentDevice?.credentialKey != device.credentialKey) return
         textFocusGate.clear()
         remote = null
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
@@ -638,19 +716,19 @@ class AppleTVController(
         autoReconnectJob?.cancel()
         autoReconnectJob = scope.launch {
             var attempt = 0
-            while (isActive && currentDevice?.credentialKey == device.credentialKey) {
+            // The saved device, not the session: a failed attempt has no session.
+            while (isActive && store.loadLastDevice()?.credentialKey == device.credentialKey) {
                 delay((1000L * (1L shl attempt.coerceAtMost(5))).coerceAtMost(30_000))
                 try {
-                    if (attempt > 0 && attempt % 3 == 0) {
-                        discovery.scan(3000) { found -> devicesById[found.credentialKey] = found }
-                    }
-                    connect(device.credentialKey)
+                    attempt(device.credentialKey, preempt = false)
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "reconnect attempt ${attempt + 1} failed", e)
-                    if (e is HapException || e is VpnConnectionFailure) return@launch
+                    // Only an absent TV is worth polling; the rest need the user.
+                    if (e is VpnConnectionFailure || e is ConnectFailure &&
+                        e.code != ConnectCode.UNREACHABLE && e.code != ConnectCode.OTHER) return@launch
                 }
                 attempt++
             }
@@ -659,24 +737,9 @@ class AppleTVController(
 
     suspend fun disconnect() {
         autoReconnectJob?.cancel()
-        connectionGate.withLock {
-            textFocusGate.clear()
-            nowPlayingJob?.cancel()
-            currentDevice = null
-            remote?.onDisconnect = null
-            ap2?.onDisconnect = null
-            runCatching { remote?.close() }
-            runCatching { ap2?.close() }
-            remote = null
-            roku?.close()
-            roku = null
-            fireTv = null
-            ap2 = null
-            currentDevice = null
-            lastNowPlaying = null
+        attempts.cancelAll {
+            closeSessions()
             store.clearLastDevice()
-            lastCapabilities = null
-            listener?.onPlaybackChanged(null)
             publishConnection(ConnectionState.Disconnected)
         }
     }
@@ -685,15 +748,16 @@ class AppleTVController(
         val key = deviceFor(deviceId)?.credentialKey ?: deviceId
         if (currentDevice?.credentialKey == key) disconnect()
         store.forgetDevice(key)
+        republishPairing(key)
     }
 
     /** Restores the last connection after process death; a no-op if nothing was saved. */
     suspend fun ensureConnected() {
-        if (!isConnected()) store.loadLastDevice()?.let { connect(it.credentialKey) }
+        if (!isConnected() && !userCancelled) store.loadLastDevice()?.let { attempt(it.credentialKey, preempt = false) }
     }
 
     fun autoReconnectIfPossible() {
-        if (isConnected()) return
+        if (userCancelled || isConnected()) return
         if (autoReconnectJob?.isActive == true) {
             if (connectionState !is ConnectionState.Failed) return
             // Foregrounding should not wait for a dropped session's long backoff.
@@ -704,7 +768,7 @@ class AppleTVController(
         currentDevice = device
         publishConnection(ConnectionState.Connecting(device))
         autoReconnectJob = scope.launch {
-            try { connect(device.credentialKey) }
+            try { attempt(device.credentialKey, preempt = false) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 Log.w(TAG, "Saved TV connection failed after retries", e)
@@ -720,7 +784,7 @@ class AppleTVController(
     fun snapshotCapabilities(): MediaCapabilities? = lastCapabilities
 
     fun snapshotConnection(): ConnectionState {
-        if (connectionState != ConnectionState.Disconnected) return connectionState
+        if (userCancelled || connectionState != ConnectionState.Disconnected) return connectionState
         val last = store.loadLastDevice() ?: return ConnectionState.Disconnected
         return ConnectionState.Connecting(last)
     }
@@ -757,6 +821,7 @@ class AppleTVController(
                     Log.w(TAG, "now-playing tunnel failed", e)
                     if (e is HapException) {
                         store.forgetAirPlay(device.credentialKey)
+                        republishPairing(device.credentialKey)
                         publishConnection(ConnectionState.Connected(device, false))
                         break
                     }
@@ -806,42 +871,53 @@ class AppleTVController(
 
     /** Fire-and-forget-with-retry: an Apple TV drops the connection routinely when it sleeps. */
     private suspend fun <T> command(block: suspend AppleTvRemote.() -> T): T {
+        rokuBlocked?.let { throw it }
         if (roku != null || fireTv != null) throw UnsupportedOperationException("This command is not supported on this TV")
-        val current = remote
-        if (current == null) {
-            val revived = reconnect() ?: throw IOException("not connected")
-            return revived.block()
-        }
+        val current = remote ?: return send(reconnect() ?: throw ConnectFailure(ConnectCode.UNREACHABLE), block)
         return try {
-            current.block()
+            send(current, block)
         } catch (e: Exception) {
-            if (!isConnectionLost(e)) throw e
-            val revived = reconnect() ?: throw e
-            revived.block()
+            // A ConnectFailure is already the result of a reconnect.
+            if (e is CancellationException || e is ConnectFailure || !isConnectionLost(e)) throw e
+            send(reconnect() ?: throw e, block)
         }
     }
 
+    private suspend fun <T> send(target: AppleTvRemote, block: suspend AppleTvRemote.() -> T): T = try {
+        target.block()
+    } catch (e: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        // A button release went unanswered. The press may have landed, so repair the link without resending.
+        reconnect()
+        throw ConnectFailure(ConnectCode.UNREACHABLE, e)
+    }
+
+    /** Throws the published connection failure, so the command reports the same code. */
     private suspend fun reconnect(): AppleTvRemote? {
         val device = currentDevice ?: store.loadLastDevice() ?: return null
+        if (userCancelled) return null
         reconnectCount++
-        return try {
-            connect(device.credentialKey)
-            remote
-        } catch (e: Exception) {
-            null
-        }
+        attempt(device.credentialKey, preempt = false)
+        return remote
     }
 
     private fun isConnectionLost(e: Exception): Boolean = e is IOException || e is ProtocolException
 
     suspend fun sleep() {
-        roku?.let { it.press("SLEEP"); return }
+        roku?.let { rokuSend(it) { press("SLEEP") }; return }
         command { sleep() }
     }
 
     suspend fun wake(deviceId: String) {
-        if (currentDevice?.credentialKey != deviceId) connect(deviceId)
-        roku?.let { it.press("WAKE"); return }
+        if (currentDevice?.credentialKey != deviceId) {
+            // A Roku in standby may not answer queries yet; PowerOn is safe to send twice.
+            deviceFor(deviceId)?.takeIf { it.isRoku }?.let {
+                try { RokuRemote(it).press("WAKE") }
+                catch (e: IOException) { Log.w(TAG, "Early Roku PowerOn failed", e) }
+            }
+            connect(deviceId)
+        }
+        roku?.let { rokuSend(it) { press("WAKE") }; return }
         command { wake() }
     }
 
@@ -854,7 +930,7 @@ class AppleTVController(
     private var rokuMuted = false
     suspend fun setMuted(muted: Boolean) {
         roku?.let {
-            if (muted != rokuMuted) { it.press("MUTE"); rokuMuted = muted }
+            if (muted != rokuMuted) { rokuSend(it) { press("MUTE") }; rokuMuted = muted }
             return
         }
         volumeGate.withLock {
@@ -915,8 +991,9 @@ class AppleTVController(
             if (fireTv === remote && device != null) {
                 fireTv = null
                 val stale = e is FireTvAuthenticationException
-                if (stale) store.forgetDevice(device.credentialKey)
-                publishConnection(ConnectionState.Failed(device, e.message ?: "Fire TV command failed", stale, !stale))
+                if (stale) { store.forgetDevice(device.credentialKey); republishPairing(device.credentialKey) }
+                val failure = connectFailure(e, stale)
+                publishConnection(ConnectionState.Failed(device, withoutAddresses(failure.message), stale, !stale, failureCode(failure)))
             }
             throw e
         }
@@ -924,7 +1001,7 @@ class AppleTVController(
 
     suspend fun pressButton(name: String) {
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
-        roku?.let { r -> buttonGate.withLock { r.press(name) }; return }
+        roku?.let { r -> buttonGate.withLock { rokuSend(r) { press(name) } }; return }
         if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
             when (name.uppercase()) {
                 "VOLUME_UP" -> nudgeVolume(true)
@@ -947,7 +1024,7 @@ class AppleTVController(
     suspend fun nudgeVolume(up: Boolean) {
         volumeGate.withLock {
             val r = roku
-            if (r != null) r.press(if (up) "VOLUME_UP" else "VOLUME_DOWN")
+            if (r != null) rokuSend(r) { press(if (up) "VOLUME_UP" else "VOLUME_DOWN") }
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
                 val session = ap2 ?: throw IllegalStateException("AirPlay session is not connected")
                 session.volumeStep(up)
@@ -959,7 +1036,7 @@ class AppleTVController(
     /** Held for long enough that tvOS reads it as a hold, not a tap (matches upstream's HOLD_MS). */
     suspend fun holdButton(name: String) {
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
-        roku?.let { it.press(name); return }
+        roku?.let { rokuSend(it) { press(name) }; return }
         buttonGate.withLock { command { press(buttonFromName(name), holdMs = 1000L) } }
     }
 
@@ -968,7 +1045,7 @@ class AppleTVController(
             val before = lastNowPlaying
             val r = roku
             val fire = fireTv
-            if (r != null) r.press("PLAY_PAUSE")
+            if (r != null) rokuSend(r) { press("PLAY_PAUSE") }
             else if (fire != null) fireCommand(fire, "PLAY_PAUSE")
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).sendCommand(3)
@@ -989,7 +1066,7 @@ class AppleTVController(
             val r = roku
             if (r != null) {
                 val state = r.playback().playbackState
-                if (state == PlaybackState.PLAYING && !playing || state == PlaybackState.PAUSED && playing) r.press("PLAY_PAUSE")
+                if (state == PlaybackState.PLAYING && !playing || state == PlaybackState.PAUSED && playing) rokuSend(r) { press("PLAY_PAUSE") }
             } else if (fireTv != null) {
                 throw UnsupportedOperationException("Fire TV does not report playback state")
             } else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
@@ -1020,8 +1097,11 @@ class AppleTVController(
     suspend fun sendRokuEdit(sessionId: String, backspaces: Int, text: String) {
         buttonGate.withLock {
             val r = requireRokuSession(roku, sessionId)
-            repeat(backspaces) { r.press("BACKSPACE") }
-            if (text.isNotEmpty()) r.sendText(text)
+            // Never resent: part of the edit may already be on screen.
+            rokuSend(r, resend = false) {
+                repeat(backspaces) { press("BACKSPACE") }
+                if (text.isNotEmpty()) sendText(text)
+            }
         }
     }
 
@@ -1048,7 +1128,7 @@ class AppleTVController(
         val currentRoku = roku
         if (currentRoku != null) {
             if (currentDevice !== device || roku !== currentRoku) throw IllegalStateException("TV session changed")
-            currentRoku.launch(bundleId)
+            rokuSend(currentRoku) { launch(bundleId) }
             return
         }
 
@@ -1128,6 +1208,8 @@ class AppleTVController(
     }
 
     private companion object {
+        /** Process-wide so a recreated service does not undo the user's cancel. */
+        @Volatile var userCancelled = false
         const val TAG = "AppleTVController"
         const val DISCOVERY_TIMEOUT_MS = 10_000L
         // Ap2Session's own AIRPLAY_PORT constant is private; 7000 is the

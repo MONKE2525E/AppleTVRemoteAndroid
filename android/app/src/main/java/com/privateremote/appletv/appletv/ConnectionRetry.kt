@@ -33,6 +33,8 @@ internal suspend fun <T> closeOnCancellation(close: () -> Unit, block: suspend (
 /** Three attempts for temporary network failures, with 1s and 2s pauses. */
 internal suspend fun <T> retryConnection(
     beforeRetry: suspend () -> Unit = {},
+    /** Asked after [beforeRetry]; false stops early for a TV that is clearly absent. */
+    worthRetrying: suspend (Exception) -> Boolean = { true },
     connect: suspend () -> T,
 ): T {
     for (attempt in 0..2) {
@@ -42,16 +44,20 @@ internal suspend fun <T> retryConnection(
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
-            if (attempt == 2 || !isRetryableConnectionFailure(e)) throw e
+            // An inner withTimeout must not look like the caller being cancelled.
+            val failure = if (e is TimeoutCancellationException) SocketTimeoutException("Connection to TV timed out") else e
+            if (attempt == 2 || !isRetryableConnectionFailure(e)) throw failure
+            delay(1000L * (attempt + 1))
+            beforeRetry()
+            if (!worthRetrying(failure)) throw failure
         }
-        delay(1000L * (attempt + 1))
-        beforeRetry()
     }
     error("Unreachable")
 }
 
 private fun isRetryableConnectionFailure(error: Exception): Boolean = when (error) {
     is RokuHttpException -> error.isRetryable
+    is ConnectFailure -> false
     is FireTvAuthenticationException -> false
     is IOException, is TimeoutCancellationException -> true
     is ProtocolException -> error.message?.startsWith(RESPONSE_TIMEOUT_MESSAGE_PREFIX) == true

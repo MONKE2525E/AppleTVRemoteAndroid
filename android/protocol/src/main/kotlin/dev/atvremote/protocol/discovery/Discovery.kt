@@ -37,11 +37,12 @@ interface DeviceDiscovery {
 /** Device types supported by the app's public discovery contract. */
 enum class DeviceKind(val wireValue: String) {
     APPLE_TV("apple_tv"), ROKU("roku"), HOMEPOD("homepod"),
-    AIRPLAY("airplay"), ANDROID_TV("android_tv"),
+    AIRPLAY("airplay"), ANDROID_TV("android_tv"), FIRE_TV("fire_tv"),
 }
 
 fun classifyDevice(model: String?, identifier: String?, serviceType: String = COMPANION_SERVICE_TYPE): DeviceKind = when {
     identifier?.startsWith("roku:") == true -> DeviceKind.ROKU
+    identifier?.startsWith("firetv:") == true -> DeviceKind.FIRE_TV
     serviceType.contains("_googlecast._tcp", ignoreCase = true) -> DeviceKind.ANDROID_TV
     model?.startsWith("AudioAccessory", ignoreCase = true) == true -> DeviceKind.HOMEPOD
     serviceType.contains("_airplay._tcp", ignoreCase = true) -> DeviceKind.AIRPLAY

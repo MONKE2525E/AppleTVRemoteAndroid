@@ -28,6 +28,8 @@ export interface Spec extends TurboModule {
   // --- connection ---
   connect(deviceId: string): Promise<void>;
   disconnect(): Promise<void>;
+  /** Stops an in-flight connect and auto-reconnect at once; keeps pairing and the saved device. */
+  cancelConnect(): Promise<void>;
   transferPlayback(targetDeviceId: string): Promise<void>;
   forgetDevice(deviceId: string): Promise<void>;
 
