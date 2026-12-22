@@ -22,6 +22,7 @@ const corners = ({ first, last }: GroupPosition) => ({
 export function Section({ title, children }: { title?: string; children: ReactNode }) {
   const styles = useStyles(makeStyles);
   const rows = Children.toArray(children).filter(isValidElement) as ReactElement<GroupPosition>[];
+  // Without its own native view, a section's rows sit straight in the page, and Android can leave a row behind when what's above it changes.
   return (
     <View style={styles.section}>
       {title ? <Text variant="section" color="primary" accessibilityRole="header" style={styles.heading}>{title}</Text> : null}
@@ -43,7 +44,7 @@ interface RowProps extends GroupPosition {
   onLongPress?: () => void;
   accessibilityLabel?: string;
   accessibilityHint?: string;
-  accessibilityRole?: 'button' | 'radio' | 'switch' | 'link';
+  accessibilityRole?: 'button' | 'radio' | 'switch' | 'checkbox' | 'link';
   /** Filled with the accent container, for the current choice. */
   selected?: boolean;
   checked?: boolean;
@@ -127,6 +128,16 @@ export function SwitchMark({ on }: { on: boolean }) {
   );
 }
 
+/** Drawn inside a row that carries the role and state. */
+export function CheckMark({ on }: { on: boolean }) {
+  const colors = useColors();
+  return (
+    <View style={[switchStyles.box, on ? { backgroundColor: colors.primary, borderColor: colors.primary } : { borderColor: colors.outline }]}>
+      {on ? <Icon name="check" size={18} color="onPrimary" /> : null}
+    </View>
+  );
+}
+
 export function SwitchRow({ on, onChange, ...row }: Pick<RowProps, 'first' | 'last' | 'title' | 'detail' | 'icon' | 'accessibilityLabel'> & { on: boolean; onChange: (on: boolean) => void }) {
   return <Row {...row} accessibilityRole="switch" checked={on} onPress={() => onChange(!on)} trailing={<SwitchMark on={on} />} />;
 }
@@ -184,6 +195,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
 });
 
 const switchStyles = StyleSheet.create({
+  box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   track: { width: 52, height: 32, borderRadius: 16, borderWidth: 2 },
   thumb: { position: 'absolute', left: 2, top: 2, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

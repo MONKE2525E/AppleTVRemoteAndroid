@@ -14,9 +14,13 @@ interface VolumeSliderProps {
   volume: number | null;
   muted: boolean;
   onChange: (volume: number) => void;
+  /** Whose volume, when there is more than one. */
+  label?: string;
+  /** 44dp, for one of several. */
+  small?: boolean;
 }
 
-export function VolumeSlider({ volume, muted, onChange }: VolumeSliderProps) {
+export function VolumeSlider({ volume, muted, onChange, label = 'Volume', small = false }: VolumeSliderProps) {
   const styles = useStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const level = useSharedValue(volume ?? 0);
@@ -69,18 +73,18 @@ export function VolumeSlider({ volume, muted, onChange }: VolumeSliderProps) {
       <View
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel="Volume"
+        accessibilityLabel={label}
         accessibilityValue={{ min: 0, max: 100, now: Math.round((volume ?? 0) * 100) }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={event => step(event.nativeEvent.actionName === 'increment' ? 0.05 : -0.05)}
         onLayout={event => setWidth(event.nativeEvent.layout.width)}
-        style={styles.slider}
+        style={[styles.slider, small ? styles.small : null]}
       >
         <Animated.View style={[styles.track, styles.empty, empty]} />
         <Animated.View style={[styles.track, styles.filled, muted ? styles.muted : null, filled]} />
         <Animated.View style={[styles.handle, muted ? styles.muted : null, handle]} />
-        <View pointerEvents="none" style={styles.icon}>
-          <Icon name={muted ? 'volume_off' : 'volume_up'} size={26} color={muted || (volume ?? 0) < 0.16 ? 'onSurface' : 'onPrimary'} />
+        <View pointerEvents="none" style={[styles.icon, small ? styles.smallIcon : null]}>
+          <Icon name={muted ? 'volume_off' : 'volume_up'} size={small ? 20 : 26} color={muted || (volume ?? 0) < 0.16 ? 'onSurface' : 'onPrimary'} />
         </View>
       </View>
     </GestureDetector>
@@ -89,6 +93,8 @@ export function VolumeSlider({ volume, muted, onChange }: VolumeSliderProps) {
 
 const makeStyles = (c: Colors) => StyleSheet.create({
   slider: { height: 64 },
+  small: { height: 44 },
+  smallIcon: { top: 12 },
   track: { position: 'absolute', top: 4, bottom: 4 },
   filled: { left: 0, backgroundColor: c.primary, borderTopLeftRadius: 20, borderBottomLeftRadius: 20, borderTopRightRadius: 6, borderBottomRightRadius: 6 },
   empty: { right: 0, backgroundColor: c.key, borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderTopRightRadius: 20, borderBottomRightRadius: 20 },

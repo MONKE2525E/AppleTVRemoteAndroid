@@ -1,20 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { NativeEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { captureCommandError, track } from '../analytics/analytics';
+import { deviceKind } from '../appletv/deviceKinds';
 import { readJson, writeJson } from '../appletv/persist';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import NativePhoneAudio from '../specs/NativePhoneAudio';
-import { audioPort, systemOf, type SpeakerSystem } from './receivers';
-
-/** Mirrors android/app/.../speakers/Mix.kt. */
-export interface Mix {
-  id: string;
-  name: string;
-  system: SpeakerSystem;
-  /** 0 to 1. A speaker plays at this times its own volume. */
-  volume: number;
-  speakers: { id: string; address: string; port: number; volume: number; hasScreen: boolean; airPlay2: boolean }[];
-}
+import { mixOf, mixSpeaker, rememberVolumes, type Mix, type SpeakerGroup } from './groups';
+import { systemOf, type SpeakerSystem } from './receivers';
 
 export type SpeakerState = 'connecting' | 'playing' | 'lost' | 'taken';
 
@@ -54,13 +46,14 @@ const set = (patch: Partial<Snapshot>) => {
 };
 
 /** Quiet enough not to startle anyone. */
-const FIRST_VOLUME = 0.3;
+export const FIRST_VOLUME = 0.3;
 const VOLUMES = 'phone_audio.volumes';
 let volumes: Record<string, number> | null = null;
 const loadVolumes = async () => (volumes ??= (await readJson<Record<string, number>>(VOLUMES)) ?? {});
 
 /** The volume can also be changed from the notification and with the phone's buttons. */
-function remember({ id, volume }: PhoneAudioState) {
+function remember({ id, volume, speakers }: PhoneAudioState) {
+  if (rememberVolumes(id, volume, speakers)) return;
   loadVolumes().then(saved => {
     if (saved[id] === volume) return;
     saved[id] = volume;
@@ -133,11 +126,21 @@ export async function playOn(device: AppleTVDeviceInfo): Promise<void> {
     name: device.name,
     system,
     volume: saved[device.id] ?? FIRST_VOLUME,
-    speakers: [{ id: device.id, address: device.address, port: audioPort(device), volume: 1, hasScreen: device.hasScreen === true, airPlay2: device.airPlay2 !== false }],
+    speakers: [mixSpeaker(device, 1)],
   });
 }
 
+export const playGroup = (group: SpeakerGroup, receivers: AppleTVDeviceInfo[]) => play(mixOf(group, receivers));
+
+/** Changes who is playing, without asking Android again. */
+export const switchTo = (mix: Mix) => { void start(mix); };
+
+/** An Apple TV wants a code before it takes sound from a phone. */
+export const needsPairing = (device: AppleTVDeviceInfo) => deviceKind(device) === 'apple_tv' && device.paired === false;
+export const NEEDS_PAIRING = 'Connect to it and choose Set up playback first';
+
 export const stop = () => NativePhoneAudio.stop();
+export const setSpeakerVolume = (speakerId: string, level: number) => NativePhoneAudio.setSpeakerVolume(speakerId, level);
 export const retry = (speakerId: string) => NativePhoneAudio.retry(speakerId);
 export const setOnPhone = (on: boolean) => NativePhoneAudio.setOnPhone(on);
 

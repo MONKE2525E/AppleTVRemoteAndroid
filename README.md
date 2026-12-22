@@ -307,6 +307,19 @@ it suits music and not video.
   so. After 4 seconds of silence while something is playing, the app says that this is why.
 - An Apple TV has to be paired for playback details first.
 
+### Speaker groups
+
+**New group** in the same place saves several speakers under one name. They play the same
+sound in time with each other, with one volume for the group and one for each speaker.
+
+- A group uses AirPlay or Google Cast, never both, because the two can't be kept in time
+  with each other. A TV that has both can join either way.
+- Speakers can be added and removed while the group plays. When one can't be reached, the
+  others carry on and it joins again when it is back.
+- Groups made in Google Home play on their own, but can't be put inside another group.
+- Groups are saved on the phone. Analytics count the speakers and name the system, never
+  the group or its speakers.
+
 `android/app/.../speakers/` holds the capture and its foreground service.
 `android/protocol/` sends the sound, and `tools/speaker-sync/` measures it. HomePods have
 not been tested: software receivers show the protocol works, but Apple's OS 27 may refuse

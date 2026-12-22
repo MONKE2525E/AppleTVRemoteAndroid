@@ -1,29 +1,32 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { deviceKind, kindLabel } from '../appletv/deviceKinds';
+import { kindLabel } from '../appletv/deviceKinds';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { NearbyPermissionCard } from '../components/NearbyPermissionCard';
 import { VolumeSlider } from '../remote/VolumeSlider';
+import { openPanel } from '../shell/panels';
 import { useColors, useStyles, type Colors } from '../theme/theme';
-import { Button } from '../ui/Button';
+import { Button, RoundButton } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Icon } from '../ui/Icon';
 import { Row, Section, SwitchRow } from '../ui/List';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { Text } from '../ui/Text';
-import { answerExplanation, playOn, retry, setOnPhone, setVolume, stop, usePhoneAudio, type Notice, type PhoneAudioState } from './phoneAudio';
+import { setEditing } from './GroupPanel';
+import { useGroups, type SpeakerGroup } from './groups';
+import { answerExplanation, needsPairing, NEEDS_PAIRING, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
 import { SYSTEM_NAMES, speakersOf, type SpeakerSystem } from './receivers';
 
 const NOTICES: Record<Notice, string> = {
-  taken: 'Stopped, because the speaker was stopped or started playing something else.',
-  lost: "Stopped, because the speaker couldn't be reached. Check that it's on and on the same Wi-Fi as this phone.",
+  taken: 'Stopped, because something else started playing or it was stopped at the speaker.',
+  lost: "Stopped, because no speaker could be reached. Check that they're on and on the same Wi-Fi as this phone.",
   failed: "Your phone's sound couldn't be sent. Try again.",
   no_permission: "Android didn't allow it. Turn on the microphone permission for TV Remote in Android's settings, then try again. The microphone itself is never used.",
 };
 
-/** Sends what the phone is playing to a speaker. */
+/** Sends what the phone is playing to a speaker or a group. */
 export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
   const styles = useStyles(makeStyles);
   const colors = useColors();
@@ -35,27 +38,55 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
     return () => commands.stopDiscovery();
   }, [commands]);
 
+  const groups = useGroups();
+  const edit = (group: SpeakerGroup | null) => {
+    setEditing(group);
+    openPanel('group');
+  };
+  const known = [...receivers, ...devices];
+  const nameOf = (id: string) =>
+    (groups.find(group => group.id === state?.id)?.speakers.find(speaker => speaker.id === id) ?? known.find(device => device.id === id))?.name ?? 'Speaker';
+
   const lists = (['airplay', 'cast'] as SpeakerSystem[])
     .map(system => ({ system, speakers: speakersOf(system, receivers, devices) }))
     .filter(list => list.speakers.length > 0);
 
   return (
     <Page title="Phone audio" onBack={onBack}>
-      {state ? <NowSending state={state} /> : null}
+      {state ? <NowSending state={state} nameOf={nameOf} /> : null}
       {notice ? <Text color="error" accessibilityLiveRegion="polite" style={styles.notice}>{NOTICES[notice]}</Text> : null}
       <NearbyPermissionCard onGranted={() => { commands.stopDiscovery(); commands.startDiscovery(); }} />
+      <Section title="Groups">
+        {groups.map(group => {
+          const selected = state?.id === group.id;
+          return (
+            <Row
+              key={group.id}
+              title={group.name}
+              detail={`${SYSTEM_NAMES[group.system]}: ${group.speakers.map(speaker => speaker.name).join(', ')}`}
+              leading={<Icon name="speaker_group" color={selected ? 'onPrimaryContainer' : 'onSurface'} />}
+              selected={selected}
+              disabled={starting !== null}
+              trailing={starting === group.id ? <Spinner size={20} /> : (
+                <RoundButton icon="edit" size={44} fill={null} color={selected ? 'onPrimaryContainer' : 'onSurfaceVariant'} accessibilityLabel={`Edit ${group.name}`} onPress={() => edit(group)} />
+              )}
+              onPress={() => { if (!selected) void playGroup(group, receivers); }}
+            />
+          );
+        })}
+        <Row icon="add" title="New group" detail={groups.length === 0 ? 'Play on several speakers at once' : undefined} onPress={() => edit(null)} />
+      </Section>
       {lists.length === 0 ? <Text color="onSurfaceVariant" style={[styles.notice, styles.center]}>Looking for speakers…</Text> : null}
       {lists.map(({ system, speakers }) => (
         <Section key={system} title={SYSTEM_NAMES[system]}>
           {speakers.map(device => {
             const selected = state?.id === device.id;
-            // An Apple TV wants a code before it takes sound from a phone.
-            const locked = deviceKind(device) === 'apple_tv' && device.paired === false;
+            const locked = needsPairing(device);
             return (
               <Row
                 key={device.id}
                 title={device.name}
-                detail={locked ? 'Connect to it and choose Set up playback first' : kindLabel(device)}
+                detail={locked ? NEEDS_PAIRING : kindLabel(device)}
                 leading={<DeviceIcon device={device} color={selected ? colors.onPrimaryContainer : colors.onSurface} />}
                 selected={selected}
                 disabled={locked || starting !== null}
@@ -89,22 +120,48 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
   );
 }
 
-function NowSending({ state }: { state: PhoneAudioState }) {
+const SPEAKER_STATUS: Record<SpeakerState, string | null> = {
+  playing: null,
+  connecting: 'Connecting…',
+  lost: "Can't reach it. Trying again…",
+  taken: 'Playing something else',
+};
+
+/** One line for everything that is playing. What goes wrong with one speaker of a group is said next to that speaker. */
+function statusOf({ speakers, sound }: PhoneAudioState): string {
+  const first = speakers[0]?.state ?? 'connecting';
+  if (!speakers.some(speaker => speaker.state === 'playing')) return SPEAKER_STATUS[first] ?? 'Connecting…';
+  if (sound === 'blocked') return "The app that's playing doesn't share its sound";
+  return sound === 'quiet' ? 'Play something on your phone' : "Playing your phone's sound";
+}
+
+function NowSending({ state, nameOf }: { state: PhoneAudioState; nameOf: (id: string) => string }) {
   const styles = useStyles(makeStyles);
-  const only = state.speakers[0];
-  const status =
-    only?.state === 'connecting' ? 'Connecting…'
-    : only?.state === 'lost' ? "Can't reach it. Trying again…"
-    : only?.state === 'taken' ? 'Playing something else'
-    : state.sound === 'blocked' ? "The app that's playing doesn't share its sound"
-    : state.sound === 'quiet' ? 'Play something on your phone'
-    : "Playing your phone's sound";
+  const { speakers, volume } = state;
+  const only = speakers.length === 1 ? speakers[0] : null;
   return (
     <>
       <View style={styles.card}>
         <Text variant="title">{state.name}</Text>
-        <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">{status}</Text>
-        <View style={styles.slider}><VolumeSlider volume={state.volume} muted={state.volume === 0} onChange={setVolume} /></View>
+        <Text color="onSurfaceVariant" accessibilityLiveRegion="polite">{statusOf(state)}</Text>
+        <View style={styles.slider}><VolumeSlider volume={volume} muted={volume === 0} onChange={setVolume} label={only ? 'Volume' : 'Group volume'} /></View>
+        {only ? null : speakers.map(speaker => {
+          const name = nameOf(speaker.id);
+          const status = SPEAKER_STATUS[speaker.state];
+          return (
+            <View key={speaker.id} style={styles.speaker}>
+              <View style={styles.speakerText}>
+                <Text variant="section" numberOfLines={1} style={styles.speakerName}>{name}</Text>
+                {status ? <Text variant="small" color="onSurfaceVariant" accessibilityLiveRegion="polite">{status}</Text> : null}
+              </View>
+              {speaker.state === 'taken' ? (
+                <Button small kind="tonal" label="Play here again" accessibilityLabel={`Play on ${name} again`} onPress={() => retry(speaker.id)} />
+              ) : (
+                <VolumeSlider small volume={speaker.volume} muted={speaker.volume === 0} onChange={level => setSpeakerVolume(speaker.id, level)} label={`${name} volume`} />
+              )}
+            </View>
+          );
+        })}
         <View style={styles.buttons}>
           {only?.state === 'taken' ? <Button label="Play here again" kind="tonal" onPress={() => retry(only.id)} style={styles.action} /> : null}
           <Button label="Stop" kind="filled" onPress={stop} style={styles.action} />
@@ -128,6 +185,9 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   note: { marginTop: 16, marginHorizontal: 16 },
   card: { marginTop: 24, padding: 20, borderRadius: 28, backgroundColor: c.well },
   slider: { marginTop: 16 },
+  speaker: { marginTop: 16, gap: 8 },
+  speakerText: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  speakerName: { flexShrink: 1 },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 16 },
   action: { flex: 1 },
 });
