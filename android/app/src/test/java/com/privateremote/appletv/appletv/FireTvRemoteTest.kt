@@ -53,6 +53,26 @@ class FireTvRemoteTest {
     }
 
     @Test
+    fun `volume and mute are single presses, and support comes from the TV`() = runBlocking {
+        val cert = HeldCertificate.Builder().commonName("Fire TV").build()
+        val server = MockWebServer()
+        server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody("{\"isVolumeControlsSupported\":true}"))
+            repeat(4) { server.enqueue(MockResponse().setBody("{}")) }
+            val remote = FireTvRemote(AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test"), token = "test-token")
+            assertEquals(true, remote.supportsVolume())
+            assertEquals(false, remote.supportsVolume())
+            listOf("VOLUME_UP", "VOLUME_DOWN", "MUTE").forEach { remote.press(it) }
+            repeat(2) { assertEquals("GET /v1/FireTV HTTP/1.1", server.takeRequest().requestLine) }
+            listOf("volume_up", "volume_down", "mute").forEach {
+                assertEquals("POST /v1/FireTV?action=$it HTTP/1.1", server.takeRequest().requestLine)
+            }
+        } finally { server.shutdown() }
+    }
+
+    @Test
     fun `a different certificate cannot receive the stored token`() {
         val cert = HeldCertificate.Builder().commonName("Other receiver").build()
         val server = MockWebServer()

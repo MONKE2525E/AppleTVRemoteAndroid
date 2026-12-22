@@ -131,6 +131,9 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
   Swipe-pad and notification controls use Roku Rev/Fwd keys, not a promised ten-second skip.
   Roku content metadata varies by channel; exact seeking and skip-by-seconds
   are not advertised. This does not add generic HomeKit or all AirPlay TV support.
+- The phone's volume keys control the connected device: Apple TV, Roku, HomePod and
+  other AirPlay speakers, and any Fire TV that reports volume support. HomePods ignore
+  volume key presses over AirPlay, so the app sets the next level instead.
 - On Android, Fire TV discovery also scans the phone's local IPv4 /24 when
   multicast discovery is unavailable. On a wider subnet, devices outside that
   /24 require multicast discovery to be visible.

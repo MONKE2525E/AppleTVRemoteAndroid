@@ -36,6 +36,10 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
 
     suspend fun verify() { JSONObject(withActivation { request("/v1/FireTV/status", method = "GET") }) }
 
+    /** Whether the TV passes volume keys on. Some sticks can't control the TV they are plugged into. */
+    suspend fun supportsVolume(): Boolean =
+        JSONObject(request("/v1/FireTV", method = "GET")).optBoolean("isVolumeControlsSupported")
+
     private suspend fun <T> withActivation(block: suspend () -> T): T {
         try { return block() } catch (e: java.net.ConnectException) {
             activate()
@@ -68,6 +72,9 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
             "SELECT" -> "select"
             "BACK", "MENU" -> "back"
             "HOME", "TV" -> "home"
+            "VOLUME_UP" -> "volume_up"
+            "VOLUME_DOWN" -> "volume_down"
+            "MUTE" -> "mute"
             "PLAY_PAUSE" -> { request("/v1/media?action=play", method = "POST"); return }
             else -> throw UnsupportedOperationException("This control is not supported on Fire TV")
         }
