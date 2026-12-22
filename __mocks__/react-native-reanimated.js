@@ -24,6 +24,9 @@ function useDerivedValue(factory) {
 
 const identity = value => value;
 
+/** Entering and exiting animations: every builder method returns the builder. */
+const builder = new Proxy({}, { get: () => () => builder });
+
 module.exports = {
   __esModule: true,
   default: {
@@ -40,7 +43,17 @@ module.exports = {
   withTiming: identity,
   withSpring: identity,
   withDecay: identity,
+  withRepeat: identity,
+  withSequence: identity,
+  withDelay: (_delay, value) => value,
+  cancelAnimation: () => {},
   interpolate: (value, _input, output) => output[0],
+  interpolateColor: (value, _input, output) => output[0],
+  FadeIn: builder,
+  FadeOut: builder,
+  SlideInDown: builder,
+  SlideOutDown: builder,
+  ZoomIn: builder,
   runOnUI: fn => fn,
   Easing: {
     linear: identity,
@@ -48,5 +61,6 @@ module.exports = {
     out: identity,
     in: identity,
     inOut: identity,
+    bezier: () => identity,
   },
 };

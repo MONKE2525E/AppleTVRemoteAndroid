@@ -28,6 +28,8 @@ interface AppleTVListener {
     fun onDevicesChanged(devices: List<AppleTvDevice>) {}
     fun onConnectionChanged(state: ConnectionState) {}
     fun onPlaybackChanged(playback: NowPlaying?) {}
+    /** Speakers only: 0 to 1, or null when not known. */
+    fun onVolumeChanged(volume: Double?) {}
     fun onCapabilitiesChanged(capabilities: MediaCapabilities) {}
     fun onTextInputRequested(current: String?, focused: Boolean) {}
     fun onAppsChanged(deviceId: String, apps: List<AppInfo>) {}

@@ -1,4 +1,5 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { HapticStyle } from '../haptics/haptics';
 import type { Colors } from '../theme/theme';
 import { useColors } from '../theme/theme';
 import { Icon, type IconName } from './Icon';
@@ -68,10 +69,11 @@ interface RoundButtonProps {
   color?: keyof Colors;
   disabled?: boolean;
   selected?: boolean;
+  haptic?: HapticStyle | false;
   style?: StyleProp<ViewStyle>;
 }
 
-export function RoundButton({ icon, accessibilityLabel, onPress, onLongPress, size = 56, iconSize = 24, width = size, fill = 'key', color = 'onKey', disabled, selected, style }: RoundButtonProps) {
+export function RoundButton({ icon, accessibilityLabel, onPress, onLongPress, size = 56, iconSize = 24, width = size, fill = 'key', color = 'onKey', disabled, selected, haptic, style }: RoundButtonProps) {
   const colors = useColors();
   return (
     <Press
@@ -79,6 +81,7 @@ export function RoundButton({ icon, accessibilityLabel, onPress, onLongPress, si
       onLongPress={onLongPress}
       disabled={disabled}
       selected={selected}
+      haptic={haptic}
       accessibilityLabel={accessibilityLabel}
       radius={size / 2}
       pressedRadius={size * 0.28}

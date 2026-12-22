@@ -329,6 +329,9 @@ class AppleTVService : MediaSessionService() {
             }
             subscribers.forEach { it.onPlaybackChanged(playback) }
         }
+        override fun onVolumeChanged(volume: Double?) {
+            subscribers.forEach { it.onVolumeChanged(volume) }
+        }
         override fun onCapabilitiesChanged(capabilities: MediaCapabilities) {
             mainHandler.post {
                 mediaAdapter?.setSupportsSeek(capabilities.skipForward && capabilities.skipBackward)

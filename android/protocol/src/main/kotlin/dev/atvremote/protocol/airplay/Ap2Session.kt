@@ -51,12 +51,17 @@ class Ap2Session(
         private set
     /** 0 to 1, as last reported by the receiver. */
     @Volatile var volume: Double? = null
-        private set
+        private set(value) {
+            if (value == field) return
+            field = value
+            if (value != null) onVolume?.invoke(value)
+        }
     private val routingMutex = Mutex()
     @Volatile private var routeWaiter: Pair<String, CompletableDeferred<Unit>>? = null
     private var artworkRequest: Triple<String, String, String>? = null
 
     var onNowPlaying: ((NowPlaying) -> Unit)? = null
+    var onVolume: ((Double) -> Unit)? = null
     var onDisconnect: ((Throwable?) -> Unit)? = null
 
     suspend fun connect() {

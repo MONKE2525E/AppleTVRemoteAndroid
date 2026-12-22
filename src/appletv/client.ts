@@ -56,6 +56,9 @@ if (!DEV_FAKE_UI) {
   emitter.addListener('artworkChanged', (payload: Object) => {
     appleTVStore.setArtwork((payload as { base64: string | null }).base64);
   });
+  emitter.addListener('volumeChanged', (payload: Object) => {
+    appleTVStore.setVolume((payload as { volume: number | null }).volume);
+  });
   emitter.addListener('capabilitiesChanged', (payload: Object) => {
     appleTVStore.setCapabilities(payload as CapabilitiesInfo);
   });
@@ -153,10 +156,6 @@ export const appleTV = {
         throw error;
       },
     );
-  },
-  transferPlayback: (targetDeviceId: string): Promise<void> => {
-    if (DEV_FAKE_UI) return Promise.resolve();
-    return NativeAppleTV.transferPlayback(targetDeviceId);
   },
   forgetDevice: (deviceId: string) => {
     appleTVStore.removePairedDevice(deviceId);

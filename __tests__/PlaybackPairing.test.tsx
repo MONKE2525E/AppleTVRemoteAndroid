@@ -1,22 +1,16 @@
+import type { ReactNode } from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
 import { PlaybackPairing } from '../src/components/PlaybackPairing';
 
-const containsText = (child: unknown, label: string): boolean => {
-  if (child === label) return true;
-  if (Array.isArray(child)) return child.some(item => containsText(item, label));
-  if (child && typeof child === 'object' && 'props' in child) {
-    return containsText((child as { props?: { children?: unknown } }).props?.children, label);
-  }
-  return false;
-};
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock('react-native-gesture-handler', () => ({
+  ...jest.requireActual('react-native-gesture-handler'),
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+}));
 
 const button = (tree: Renderer.ReactTestRenderer, label: string) => {
-  const match = tree.root.findAll(node =>
-    node.props.accessibilityRole === 'button' &&
-    typeof node.props.onPress === 'function' &&
-    containsText(node.props.children, label),
-  )[0];
+  const match = tree.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0];
   if (!match) throw new Error(`Could not find button: ${label}`);
   return match;
 };
@@ -30,10 +24,10 @@ test('failed PIN submission resets the dialog so retry starts a fresh AirPlay pa
 
   let tree!: Renderer.ReactTestRenderer;
   await act(async () => {
-    tree = Renderer.create(<PlaybackPairing deviceId="tv:1" deviceName="Living Room TV" />);
+    tree = Renderer.create(<PlaybackPairing deviceId="tv:1" deviceName="Living Room TV" kind="pill" />);
   });
 
-  await act(async () => { await button(tree, 'Enable playback details').props.onPress(); });
+  await act(async () => { await button(tree, 'Set up playback').props.onPress(); });
   const pinInput = () => tree.root.findByProps({ accessibilityLabel: 'AirPlay pairing code' });
   await act(async () => { pinInput().props.onChangeText('1234'); });
   await act(async () => { await button(tree, 'Pair').props.onPress(); });

@@ -556,11 +556,13 @@ class AppleTVController(
     private suspend fun connectAirPlay(device: AppleTvDevice) {
         val session = Ap2Session(device.address, store.loadAirPlay(device.credentialKey), scope, deviceName, device.airplayPort)
         session.onNowPlaying = { if (ap2 === session) publishMrpPlayback(session, it) }
+        session.onVolume = { if (ap2 === session) listener?.onVolumeChanged(it) }
         session.onDisconnect = { error -> if (ap2 === session) handleDisconnect(device, error) }
         attempts.commit {
             closeSessions()
             publishConnection(ConnectionState.Connecting(device))
             ap2 = session
+            listener?.onVolumeChanged(null)
         }
         try {
             closeOnCancellation({ session.close() }) {
@@ -786,6 +788,7 @@ class AppleTVController(
 
     fun handlesVolumeKeys(): Boolean = isConnected() && fireTv == null
     fun snapshotPlayback(): NowPlaying? = lastNowPlaying
+    fun snapshotVolume(): Double? = ap2?.volume?.takeIf { currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY) }
     fun snapshotCapabilities(): MediaCapabilities? = lastCapabilities
 
     fun snapshotConnection(): ConnectionState {

@@ -46,6 +46,7 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
             val c = local.getController()
             onConnectionChanged(c.snapshotConnection())
             onPlaybackChanged(c.snapshotPlayback())
+            onVolumeChanged(c.snapshotVolume())
             c.snapshotCapabilities()?.let { onCapabilitiesChanged(it) }
             if (pendingStartDiscovery) {
                 pendingStartDiscovery = false
@@ -247,6 +248,12 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
                 },
             )
         }
+    }
+
+    override fun onVolumeChanged(volume: Double?) {
+        emit("volumeChanged", Arguments.createMap().apply {
+            if (volume != null) putDouble("volume", volume) else putNull("volume")
+        })
     }
 
     override fun onCapabilitiesChanged(capabilities: MediaCapabilities) {

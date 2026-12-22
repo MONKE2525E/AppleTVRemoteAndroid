@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { COLORS } from '../animations/constants';
+import { StyleSheet, View } from 'react-native';
 import { failureMessage } from '../appletv/deviceKinds';
-import { PressableScale } from './PressableScale';
+import { useStyles, type Colors } from '../theme/theme';
+import { Button } from '../ui/Button';
+import { Text } from '../ui/Text';
 
 const STEPS = [
   'On your Roku, open Settings > System > Advanced system settings.',
@@ -16,28 +17,26 @@ interface RokuControlGuideProps {
 }
 
 export function RokuControlGuide({ code, busy = false, onRetry }: RokuControlGuideProps) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.wrap}>
-      <Text style={styles.lead}>{failureMessage(code, null)}</Text>
+      <Text color="onSurfaceVariant" style={styles.lead}>{failureMessage(code, null)}</Text>
       {STEPS.map((step, index) => (
         <View key={step} style={styles.step}>
-          <Text style={styles.number}>{index + 1}.</Text>
-          <Text style={styles.text}>{step}</Text>
+          <View style={styles.number}><Text variant="section">{index + 1}</Text></View>
+          <Text variant="small" style={styles.text}>{step}</Text>
         </View>
       ))}
-      <PressableScale accessibilityLabel="Try again" disabled={busy} style={styles.retry} onPress={onRetry}>
-        <Text style={styles.retryLabel}>{busy ? 'Retrying…' : 'Try again'}</Text>
-      </PressableScale>
+      <Button label="Try again" kind="filled" busy={busy} onPress={onRetry} style={styles.retry} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { width: '100%', gap: 10 },
-  lead: { color: COLORS.icon, fontSize: 15, textAlign: 'center' },
-  step: { flexDirection: 'row', gap: 8 },
-  number: { color: COLORS.textSecondary, fontSize: 14, width: 18 },
-  text: { flex: 1, color: COLORS.icon, fontSize: 14 },
-  retry: { alignSelf: 'center', backgroundColor: COLORS.icon, paddingHorizontal: 28, paddingVertical: 10, borderRadius: 20 },
-  retryLabel: { color: COLORS.background, fontSize: 15, fontWeight: '600' },
+const makeStyles = (c: Colors) => StyleSheet.create({
+  wrap: { alignSelf: 'stretch', gap: 14 },
+  lead: { textAlign: 'center' },
+  step: { flexDirection: 'row', gap: 12 },
+  number: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surfaceContainerHighest },
+  text: { flex: 1 },
+  retry: { alignSelf: 'center', marginTop: 6 },
 });

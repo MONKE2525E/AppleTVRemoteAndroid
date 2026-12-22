@@ -14,6 +14,8 @@ export interface AppleTVState {
   connection: ConnectionState;
   playback: PlaybackInfo | null;
   artworkBase64: string | null;
+  /** Speakers only: 0 to 1, or null when not known. */
+  volume: number | null;
   capabilities: CapabilitiesInfo | null;
   textInput: TextInputInfo;
   apps: AppInfo[];
@@ -59,6 +61,7 @@ const emptyState: AppleTVState = {
   connection: { state: 'disconnected' },
   playback: null,
   artworkBase64: null,
+  volume: null,
   capabilities: null,
   textInput: { current: null, focused: false },
   apps: [],
@@ -78,6 +81,7 @@ const fakeState: AppleTVState = {
     elapsedTime: 812,
   },
   artworkBase64: null,
+  volume: null,
   capabilities: {
     play: true,
     pause: true,
@@ -134,7 +138,8 @@ class AppleTVStore {
     }
     this.set({ connection, textInput: { current: null, focused: false } });
   }
-  setPlayback(playback: PlaybackInfo | null) { this.set({ playback }); }
+  setPlayback(playback: PlaybackInfo | null) { this.set({ playback: playback && { ...playback, receivedAt: Date.now() } }); }
+  setVolume(volume: number | null) { this.set({ volume }); }
   setArtwork(artworkBase64: string | null) { this.set({ artworkBase64 }); }
   setCapabilities(capabilities: CapabilitiesInfo) { this.set({ capabilities }); }
   setTextInput(textInput: TextInputInfo) { this.set({ textInput }); }

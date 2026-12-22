@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { COLORS } from '../animations/constants';
-import { Button, Explainer } from '../onboarding/Explainer';
+import { AppState, Platform, StyleSheet } from 'react-native';
 import NativeAppSettings from '../specs/NativeAppSettings';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Text } from '../ui/Text';
 import { getPermissionStatus, requestPermission } from './permissions';
 import { useAppleTV } from './useAppleTV';
 
@@ -45,19 +45,24 @@ export function PlaybackActivityPermission() {
 
   if (!explaining) return null;
   return (
-    <Modal visible animationType="fade" onRequestClose={() => answer(false)}>
-      <GestureHandlerRootView style={styles.root}>
-        <View style={styles.root}>
-          <Explainer title="Playback controls" body="Allow notifications to control what is playing from your lock screen and notification shade.">
-            <Button label="Allow notifications" onPress={() => answer(true)} />
-            <Button label="Not now" plain onPress={() => answer(false)} />
-          </Explainer>
-        </View>
-      </GestureHandlerRootView>
-    </Modal>
+    <Dialog
+      visible
+      onClose={() => answer(false)}
+      icon="notifications"
+      title="Playback controls"
+      actions={
+        <>
+          <Button label="Not now" onPress={() => answer(false)} style={styles.action} />
+          <Button label="Allow" accessibilityLabel="Allow notifications" kind="filled" onPress={() => answer(true)} style={styles.action} />
+        </>
+      }
+    >
+      <Text color="onSurfaceVariant" style={styles.text}>Allow notifications to control what is playing from your lock screen and notification shade.</Text>
+    </Dialog>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.background },
+  action: { flex: 1 },
+  text: { textAlign: 'center' },
 });

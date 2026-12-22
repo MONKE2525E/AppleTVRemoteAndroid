@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, StyleSheet } from 'react-native';
 import NativeAppUpdates from '../specs/NativeAppUpdates';
-import { COLORS } from '../animations/constants';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Spinner } from '../ui/Spinner';
+import { Text } from '../ui/Text';
 
 let openPanel: (() => void) | undefined;
 export function openAppUpdates() { openPanel?.(); }
@@ -53,36 +56,41 @@ export function AppUpdates() {
     } catch (e) { setError((e as Error).message || 'Could not install the update.'); }
     finally { installing.current = false; setBusy(false); }
   };
+  const close = () => setVisible(false);
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={() => setVisible(false)}>
-      <View style={styles.backdrop}>
-        <ScrollView style={styles.panel} contentContainerStyle={styles.content}>
-          <Text style={styles.title}>App updates</Text>
-          {status && <Text style={styles.text}>Installed version {status.installedVersion}</Text>}
-          {status?.available ? (
-            <Text style={styles.text}>Version {status.versionName} is available{status.size ? ` (${Math.ceil(status.size / 1024 / 1024)} MB)` : ''}. Android will ask you to confirm installation.</Text>
-          ) : status && <Text style={styles.text}>You have the latest published version.</Text>}
-          {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          {busy && <View style={styles.progress}><ActivityIndicator color={COLORS.icon} /><Text style={styles.text}>{installing.current ? 'Downloading and verifying update…' : 'Checking GitHub…'}</Text></View>}
-          {status?.available && <Pressable accessibilityRole="button" accessibilityLabel="Install update" disabled={busy} style={styles.primary} onPress={install}><Text style={styles.primaryText}>Install update</Text></Pressable>}
-          <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => check(true)}><Text style={styles.link}>Check for updates</Text></Pressable>
-          <Pressable accessibilityRole="link" style={styles.button} onPress={() => NativeAppUpdates.openReleases()}><Text style={styles.link}>Release notes on GitHub</Text></Pressable>
-          <Pressable accessibilityRole="button" style={styles.button} onPress={() => setVisible(false)}><Text style={styles.link}>Close</Text></Pressable>
-        </ScrollView>
-      </View>
-    </Modal>
+    <Dialog
+      visible={visible}
+      onClose={close}
+      icon="download"
+      title="App updates"
+      actions={status?.available ? (
+        <>
+          <Button label="Later" onPress={close} style={styles.action} />
+          <Button label="Install update" kind="filled" disabled={busy} onPress={install} style={styles.action} />
+        </>
+      ) : (
+        <>
+          <Button label="Close" onPress={close} style={styles.action} />
+          <Button label="Check again" kind="filled" disabled={busy} onPress={() => void check(true)} style={styles.action} />
+        </>
+      )}
+    >
+      {status ? <Text color="onSurfaceVariant" style={styles.text}>Installed version {status.installedVersion}</Text> : null}
+      {status?.available ? (
+        <Text color="onSurfaceVariant" style={styles.text}>Version {status.versionName} is available{status.size ? ` (${Math.ceil(status.size / 1024 / 1024)} MB)` : ''}. Android will ask you to confirm installation.</Text>
+      ) : status ? <Text color="onSurfaceVariant" style={styles.text}>You have the latest published version.</Text> : null}
+      {error ? <Text color="error" accessibilityRole="alert" style={styles.text}>{error}</Text> : null}
+      {busy ? (
+        <>
+          <Spinner />
+          <Text color="onSurfaceVariant" style={styles.text}>{installing.current ? 'Downloading and verifying update…' : 'Checking GitHub…'}</Text>
+        </>
+      ) : null}
+      <Button small kind="text" label="Release notes on GitHub" onPress={() => NativeAppUpdates.openReleases()} />
+    </Dialog>
   );
 }
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: '#0009', justifyContent: 'center', padding: 24 },
-  panel: { backgroundColor: '#1C1C1E', borderRadius: 20, maxHeight: '90%', flexGrow: 0 },
-  content: { padding: 24, gap: 16 },
-  title: { color: COLORS.icon, fontSize: 22, fontWeight: '600' },
-  text: { color: COLORS.textSecondary, fontSize: 16, lineHeight: 23 },
-  error: { color: '#FF6961', fontSize: 15, lineHeight: 22 },
-  progress: { gap: 12 },
-  primary: { backgroundColor: COLORS.icon, padding: 14, borderRadius: 16, minHeight: 48 },
-  primaryText: { color: COLORS.background, fontSize: 16, textAlign: 'center', fontWeight: '600' },
-  button: { minHeight: 44, justifyContent: 'center' },
-  link: { color: COLORS.icon, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+  action: { flex: 1 },
+  text: { textAlign: 'center' },
 });
