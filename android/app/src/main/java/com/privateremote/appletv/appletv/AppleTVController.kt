@@ -588,12 +588,16 @@ class AppleTVController(
         attempts.commit { publishConnection(ConnectionState.Connecting(device)) }
         val candidate = FireTvRemote(device, certificate, token)
         candidate.verify()
+        val volume = try { candidate.supportsVolume() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "Fire TV did not report volume support", e)
+            false
+        }
         attempts.commit {
             closeSessions()
             fireTv = candidate
             currentDevice = device
             store.saveLastDevice(device)
-            lastCapabilities = MediaCapabilities(play = true, pause = true)
+            lastCapabilities = MediaCapabilities(play = true, pause = true, volume = volume)
             listener?.onCapabilitiesChanged(lastCapabilities!!)
             publishConnection(ConnectionState.Connected(device, true))
         }
@@ -786,7 +790,8 @@ class AppleTVController(
     /** Current session for a freshly bound JS runtime (Metro reload / process restart). */
     fun isConnected(): Boolean = remote != null || roku != null || fireTv != null || (ap2 != null && currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
 
-    fun handlesVolumeKeys(): Boolean = isConnected() && fireTv == null
+    /** A Fire TV that can't change the volume leaves the keys to the phone. */
+    fun handlesVolumeKeys(): Boolean = isConnected() && (fireTv == null || lastCapabilities?.volume == true)
     fun snapshotPlayback(): NowPlaying? = lastNowPlaying
     fun snapshotVolume(): Double? = ap2?.volume?.takeIf { currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY) }
     fun snapshotCapabilities(): MediaCapabilities? = lastCapabilities
@@ -937,6 +942,8 @@ class AppleTVController(
      */
     private var rokuMuted = false
     suspend fun setMuted(muted: Boolean) {
+        // Fire TV only has a toggle, and doesn't say whether it's muted.
+        fireTv?.let { r -> volumeGate.withLock { fireCommand(r, "MUTE") }; return }
         roku?.let {
             if (muted != rokuMuted) { rokuSend(it) { press("MUTE") }; rokuMuted = muted }
             return
@@ -1032,7 +1039,9 @@ class AppleTVController(
     suspend fun nudgeVolume(up: Boolean) {
         volumeGate.withLock {
             val r = roku
+            val fire = fireTv
             if (r != null) rokuSend(r) { press(if (up) "VOLUME_UP" else "VOLUME_DOWN") }
+            else if (fire != null) fireCommand(fire, if (up) "VOLUME_UP" else "VOLUME_DOWN")
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
                 val session = ap2 ?: throw IllegalStateException("AirPlay session is not connected")
                 session.volumeStep(up)

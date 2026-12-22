@@ -118,7 +118,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       name={device?.name ?? 'Choose a device'}
       label={device ? `${device.name}, ${kindLabel(device)}. Change device` : 'Choose a device'}
       leading={device ? <PillIcon device={device} /> : <Icon name="devices" />}
-      before={fireTv ? null : (
+      before={fireTv && !capabilities?.volume ? null : (
         <RoundButton
           icon="volume_off"
           accessibilityLabel={muted ? 'Unmute' : 'Mute'}

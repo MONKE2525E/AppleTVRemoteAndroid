@@ -56,6 +56,13 @@ class TransientAndControlTest {
         assertEquals("target-uid", route.string(7))
     }
 
+    @Test fun volumePressesMoveTheLevelWithinItsRange() {
+        assertEquals(0.5625, nextVolume(0.5, up = true))
+        assertEquals(0.4375, nextVolume(0.5, up = false))
+        assertEquals(1.0, nextVolume(0.98, up = true))
+        assertEquals(0.0, nextVolume(0.03, up = false))
+    }
+
     @Test fun speakerVolumeIsReportedWhenItChanges() {
         val session = Ap2Session("speaker.invalid", null, CoroutineScope(Job()))
         val heard = mutableListOf<Double>()

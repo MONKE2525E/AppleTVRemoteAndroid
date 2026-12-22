@@ -56,6 +56,7 @@ class Ap2Session(
             field = value
             if (value != null) onVolume?.invoke(value)
         }
+    @Volatile private var requestedVolume: Pair<Double, Long>? = null
     private val routingMutex = Mutex()
     @Volatile private var routeWaiter: Pair<String, CompletableDeferred<Unit>>? = null
     private var artworkRequest: Triple<String, String, String>? = null
@@ -393,9 +394,17 @@ class Ap2Session(
         val uid = outputDeviceUid ?: throw IllegalStateException("MRP output device ID is unavailable")
         val channel = dataChannel ?: throw IllegalStateException("MRP channel is not connected")
         MrpControl(channel::sendProtobuf).setVolume(uid, level)
+        requestedVolume = level to System.nanoTime()
     }
 
+    /** HomePods ignore volume key presses, so set the next level. Keys are only for receivers that report no level. */
     fun volumeStep(up: Boolean) {
+        // The receiver's reports lag behind quick presses.
+        val current = requestedVolume?.takeIf { System.nanoTime() - it.second < 1_000_000_000 }?.first ?: volume
+        if (current != null && outputDeviceUid != null) {
+            setVolume(nextVolume(current, up))
+            return
+        }
         val channel = dataChannel ?: throw IllegalStateException("MRP channel is not connected")
         MrpControl(channel::sendProtobuf).volumeStep(up)
     }
@@ -423,3 +432,7 @@ class Ap2Session(
         const val DEVICE_ID = "AA:BB:CC:DD:EE:FF"
     }
 }
+
+/** One press moves a sixteenth of the range, as on an iPhone. */
+internal fun nextVolume(current: Double, up: Boolean): Double =
+    (current + if (up) 0.0625 else -0.0625).coerceIn(0.0, 1.0)

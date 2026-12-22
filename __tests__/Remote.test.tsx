@@ -127,6 +127,14 @@ test('a Fire TV has a play or pause toggle and settings, but no mute, power or a
   expect(tree.root.findAllByProps({ accessibilityLabel: 'Open apps' })).toHaveLength(0);
 });
 
+test('a Fire TV that can change the volume has a mute button', async () => {
+  connect(device('fire_tv'));
+  appleTVStore.setCapabilities({ play: true, pause: true, nextTrack: false, previousTrack: false, volume: true, skipForward: false, skipBackward: false });
+  await render();
+  await press('Mute');
+  expect(NativeAppleTV.setMuted).toHaveBeenCalledWith(true);
+});
+
 test('a speaker shows its track and volume, and follows a change made elsewhere', async () => {
   connect(device('homepod'));
   appleTVStore.setPlayback({ ...movie, title: 'Song', artist: 'Band' });
