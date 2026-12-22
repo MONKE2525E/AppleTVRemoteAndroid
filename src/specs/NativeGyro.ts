@@ -3,9 +3,12 @@ import { TurboModuleRegistry } from 'react-native';
 
 /** Motion sensors for the gyro prototype. */
 export interface Spec extends TurboModule {
-  /** Turns the sensors on, keeps the screen on and stops it from rotating. */
-  start(): void;
+  /** Turns the sensors on and stops the screen from rotating. */
+  start(keepScreenOn: boolean): void;
   stop(): void;
+  /** Sends a gyroMovement event for each movement until stopListening(). */
+  listen(): void;
+  stopListening(): void;
   /** Starts keeping samples. */
   begin(): void;
   discard(): void;

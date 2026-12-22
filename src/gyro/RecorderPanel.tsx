@@ -23,7 +23,7 @@ export function RecorderPanel({ onBack }: { onBack: () => void }) {
   const plans = useMemo(() => ({ right: plan('right'), left: plan('left') }), []);
 
   useEffect(() => {
-    NativeGyro.start();
+    NativeGyro.start(true);
     NativeGyro.listTakes().then(names => {
       const saved = new Set(names);
       setDone([...plans.right, ...plans.left].map(take => take.name).filter(name => saved.has(name)));

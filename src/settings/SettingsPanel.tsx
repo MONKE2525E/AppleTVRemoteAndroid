@@ -38,6 +38,7 @@ const PERMISSIONS: PermissionItem[] = [
 const INPUT_MODES: readonly { value: InputMode; label: string; icon: IconName }[] = [
   { value: 'swipe', label: 'Swipe pad', icon: 'swipe' },
   { value: 'buttons', label: 'Buttons', icon: 'gamepad' },
+  { value: 'gyro', label: 'Gyro', icon: 'mobile_vibrate' },
 ];
 
 const SIDES: readonly { value: RemoteSide; label: string; icon: IconName }[] = [

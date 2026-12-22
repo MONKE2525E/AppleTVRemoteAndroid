@@ -40,8 +40,8 @@ function createPreference<T extends string>(key: string, options: readonly T[], 
   };
 }
 
-export type InputMode = 'swipe' | 'buttons';
-const inputMode = createPreference<InputMode>('inputMode', ['swipe', 'buttons'], 'swipe');
+export type InputMode = 'swipe' | 'buttons' | 'gyro';
+const inputMode = createPreference<InputMode>('inputMode', ['swipe', 'buttons', 'gyro'], 'swipe');
 export const useInputMode = inputMode.use;
 export function setInputMode(mode: InputMode) {
   inputMode.set(mode);

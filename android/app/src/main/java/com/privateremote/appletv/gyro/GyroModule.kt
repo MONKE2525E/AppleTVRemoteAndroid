@@ -12,8 +12,10 @@ import android.view.WindowManager
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.privateremote.appletv.specs.NativeGyroSpec
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Prototype. Takes go to the app's external files folder, which adb can read without root. */
 class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), SensorEventListener {
@@ -26,32 +28,68 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
     private var gyroSamples = 0
     private var keeping = false
     private var startedAt = 0L
+    private var gravity: FloatArray? = null
+    private var detector: GyroDetector? = null
+    private var listeningTo = -1
+    private var lastSample = 0L
+
+    private val presses = AtomicInteger()
 
     override fun getName() = NAME
 
     private fun folder() = File(reactApplicationContext.getExternalFilesDir(null), "gyro").apply { mkdirs() }
 
-    override fun start() {
+    override fun start(keepScreenOn: Boolean) {
         sensors.unregisterListener(this)
         for (type in TYPES.keys) sensors.getDefaultSensor(type)?.let { sensors.registerListener(this, it, 5_000, handler) }
-        window(true)
+        window(true, keepScreenOn)
     }
 
     override fun stop() {
         sensors.unregisterListener(this)
-        handler.post { keeping = false }
-        window(false)
+        stopListening()
+        handler.post { keeping = false; gravity = null }
+        window(false, false)
     }
 
     /** Twisting the phone would otherwise rotate the screen in the middle of a movement. */
-    private fun window(active: Boolean) {
+    private fun window(active: Boolean, keepScreenOn: Boolean) {
         val activity = reactApplicationContext.currentActivity ?: return
         activity.runOnUiThread {
             activity.requestedOrientation = if (active) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            if (active) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (keepScreenOn) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+
+    override fun listen() {
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
+        val press = presses.incrementAndGet()
+        handler.post {
+            detector = null
+            startedAt = now
+            listeningTo = press
+        }
+    }
+
+    override fun stopListening() {
+        presses.incrementAndGet()
+    }
+
+    /** Any later press or release changes the count, which stops this at once, even with samples still queued. */
+    private fun detect(event: SensorEvent) {
+        if (listeningTo != presses.get()) return
+        if (event.sensor.type != Sensor.TYPE_GYROSCOPE || event.timestamp < startedAt) return
+        val held = gravity ?: return
+        val current = detector ?: GyroDetector(held, screenRotation()).also { detector = it; lastSample = event.timestamp }
+        val movement = current.add(event.values[0], event.values[1], event.values[2], (event.timestamp - lastSample) / 1e9)
+        lastSample = event.timestamp
+        if (movement == null || listeningTo != presses.get()) return
+        reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("gyroMovement", movement)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenRotation() = reactApplicationContext.currentActivity?.windowManager?.defaultDisplay?.rotation ?: 0
 
     override fun begin() {
         val now = android.os.SystemClock.elapsedRealtimeNanos()
@@ -68,8 +106,7 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
     }
 
     override fun save(name: String, meta: String, promise: Promise) {
-        @Suppress("DEPRECATION")
-        val rotation = reactApplicationContext.currentActivity?.windowManager?.defaultDisplay?.rotation ?: -1
+        val rotation = screenRotation()
         handler.post {
             keeping = false
             runCatching {
@@ -88,6 +125,8 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_GRAVITY) gravity = event.values.copyOf(3)
+        detect(event)
         if (!keeping || event.timestamp < startedAt) return
         if (event.sensor.type == Sensor.TYPE_GYROSCOPE) gyroSamples++
         rows.append(TYPES[event.sensor.type]).append(',').append((event.timestamp - startedAt) / 1000)

@@ -9,6 +9,7 @@ import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { PlaybackPairing } from '../components/PlaybackPairing';
 import { ConnectionMessage } from '../devices/ConnectionMessage';
+import { GyroPad } from '../gyro/GyroPad';
 import { useInputMode } from '../settings/preferences';
 import { openPanel } from '../shell/panels';
 import { useColors, useStyles, type Colors } from '../theme/theme';
@@ -173,6 +174,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       connection={connection}
       speaker={speaker}
       buttons={inputMode === 'buttons'}
+      gyro={inputMode === 'gyro'}
       row={row}
       skip={showSkip && !entry.open ? skip : undefined}
       skipLabels={roku ? ['Rewind', 'Fast forward'] : ['Skip back 10 seconds', 'Skip forward 10 seconds']}
@@ -238,6 +240,7 @@ interface PadProps {
   connection: ConnectionState;
   speaker: boolean;
   buttons: boolean;
+  gyro: boolean;
   row: boolean;
   skip?: (forward: boolean) => void;
   skipLabels: readonly [string, string];
@@ -250,7 +253,7 @@ interface PadProps {
 }
 
 /** The dark well: a touchpad, arrows, the spin ring, what a speaker plays, or why nothing is connected. */
-function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing, entry, apps, pullable }: PadProps) {
+function Pad({ connection, speaker, buttons, gyro, row, skip, skipLabels, ring, onRing, entry, apps, pullable }: PadProps) {
   const themed = useStyles(makeStyles);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // The pad has controls of its own on top, so it stays mounted while it resizes.
@@ -260,7 +263,7 @@ function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing
   const type = entry.available && !entry.open;
   const pills = !ring && (setup || type);
   const corners = skip !== undefined && !ring;
-  const pull = usePull(apps, pullable, size.height);
+  const pull = usePull(apps, pullable && !gyro, size.height);
   const ringSpace = { ...size, corners: false, handle: false, pills: false };
 
   return (
@@ -286,7 +289,7 @@ function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing
               <ButtonDial {...placeDial({ ...size, corners, handle: pullable, pills })} />
             </Animated.View>
           ) : null}
-          {live && !speaker && !ring && !buttons ? <SwipePad pull={pull} /> : null}
+          {live && !speaker && !ring && !buttons ? (gyro ? <GyroPad /> : <SwipePad pull={pull} />) : null}
         </View>
         {pills ? (
           <View pointerEvents="box-none" style={styles.pills}>
