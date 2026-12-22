@@ -1,6 +1,6 @@
 /** Mirrors android/app/.../appletv/Bridging.kt -- keep both sides in sync by hand. */
 
-export type DeviceKind = 'apple_tv' | 'roku' | 'homepod' | 'airplay' | 'android_tv' | 'fire_tv';
+export type DeviceKind = 'apple_tv' | 'roku' | 'homepod' | 'airplay' | 'android_tv' | 'fire_tv' | 'cast';
 
 export interface AppleTVDeviceInfo {
   id: string;
@@ -10,8 +10,7 @@ export interface AppleTVDeviceInfo {
   model: string | null;
   identifier: string | null;
   kind?: DeviceKind;
-  controllable?: boolean;
-  /** An AirPlay receiver that shows video, so it is a TV rather than a speaker. */
+  /** An AirPlay or Cast receiver that shows video, so it is a TV rather than a speaker. */
   hasScreen?: boolean;
   /** Whether this phone holds credentials for it, so it can connect without a PIN. */
   paired?: boolean;

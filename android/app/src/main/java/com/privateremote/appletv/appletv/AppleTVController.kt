@@ -7,6 +7,8 @@ import android.util.Log
 import dev.atvremote.protocol.airplay.AirPlayAuth
 import dev.atvremote.protocol.airplay.AirPlayConnection
 import dev.atvremote.protocol.airplay.Ap2Session
+import dev.atvremote.protocol.cast.CastRemote
+import dev.atvremote.protocol.cast.CastUnsupportedException
 import dev.atvremote.protocol.companion.AppleTvRemote
 import dev.atvremote.protocol.companion.Button
 import dev.atvremote.protocol.companion.CompanionClient
@@ -72,6 +74,7 @@ class AppleTVController(
     private var firePairing: FireTvRemote? = null
     @Volatile private var googleTv: GoogleTvRemote? = null
     private var googlePairing: GoogleTvPairing? = null
+    @Volatile private var cast: CastRemote? = null
     @Volatile private var roku: RokuRemote? = null
     private val store = CredentialStore(appContext)
     private val refresher = DeviceRefresher(appContext, store)
@@ -255,7 +258,7 @@ class AppleTVController(
 
     suspend fun startPairing(deviceId: String) {
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
-        if (device.isRoku) { connect(deviceId); return }
+        if (device.isRoku || device.kind == DeviceKind.CAST) { connect(deviceId); return }
         if (device.isFireTv) {
             stopDiscovery()
             closePairing()
@@ -278,7 +281,6 @@ class AppleTVController(
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
             startAirPlayPairing(deviceId); return
         }
-        if (!device.controllable) throw TargetUnsupportedException()
         Log.i(TAG, "startPairing ${device.name} ${device.address}:${device.port} id=$deviceId")
         stopDiscovery()
         closePairing()
@@ -369,7 +371,6 @@ class AppleTVController(
 
     suspend fun startAirPlayPairing(deviceId: String) {
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
-        if (!device.controllable) throw TargetUnsupportedException()
         closeAirPlayPairing()
         val connection = AirPlayConnection(device.address, device.airplayPort)
         airplayConnection = connection
@@ -471,6 +472,8 @@ class AppleTVController(
         fireTv = null
         googleTv?.close()
         googleTv = null
+        cast?.close()
+        cast = null
         lastNowPlaying = null
         lastCapabilities = null
         listener?.onPlaybackChanged(null)
@@ -478,7 +481,6 @@ class AppleTVController(
 
     private suspend fun attempt(deviceId: String, preempt: Boolean) = attempts.run(deviceId, preempt) {
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
-        if (!device.controllable) throw TargetUnsupportedException()
         attempts.commit {
             rokuBlocked = null
             if (store.loadLastDevice()?.credentialKey?.let { it != deviceId } == true) store.clearLastDevice()
@@ -545,6 +547,10 @@ class AppleTVController(
             connectAirPlay(device)
             return
         }
+        if (device.kind == DeviceKind.CAST) {
+            connectCast(device)
+            return
+        }
         val credentials = store.loadCompanion(device.credentialKey)
             ?: throw IllegalStateException("Not paired with this TV")
         attempts.commit {
@@ -594,7 +600,7 @@ class AppleTVController(
 
     private suspend fun connectAirPlay(device: AppleTvDevice) {
         val session = Ap2Session(device.address, store.loadAirPlay(device.credentialKey), scope, deviceName, device.airplayPort)
-        session.onNowPlaying = { if (ap2 === session) publishMrpPlayback(session, it) }
+        session.onNowPlaying = { if (ap2 === session) publishPlayback(it) { ap2 === session } }
         session.onVolume = { if (ap2 === session) listener?.onVolumeChanged(it) }
         session.onDisconnect = { error -> if (ap2 === session) handleDisconnect(device, error) }
         attempts.commit {
@@ -620,6 +626,46 @@ class AppleTVController(
             if (ap2 === session) ap2 = null
             throw e
         }
+    }
+
+    private suspend fun connectCast(device: AppleTvDevice) {
+        val session = CastRemote(device.address, device.port, scope)
+        session.onPlayback = { if (cast === session) publishPlayback(it?.nowPlaying, it?.artworkUrl) { cast === session } }
+        session.onVolume = { if (cast === session) listener?.onVolumeChanged(castVolume(session)) }
+        session.onCapabilities = { if (cast === session) { lastCapabilities = it; listener?.onCapabilitiesChanged(it) } }
+        session.onDisconnect = { error -> if (cast === session) handleDisconnect(device, error) }
+        attempts.commit {
+            closeSessions()
+            publishConnection(ConnectionState.Connecting(device))
+            cast = session
+            listener?.onVolumeChanged(null)
+        }
+        try {
+            closeOnCancellation({ session.close() }) { session.connect() }
+            attempts.commit {
+                currentDevice = device
+                store.saveLastDevice(device)
+                lastCapabilities = session.capabilities
+                listener?.onCapabilitiesChanged(session.capabilities)
+                publishConnection(ConnectionState.Connected(device, true))
+            }
+        } catch (e: Exception) {
+            session.onDisconnect = null
+            session.close()
+            if (cast === session) cast = null
+            throw e
+        }
+    }
+
+    /** Cast keeps mute apart from the level. The slider only knows a level, where nothing means muted. */
+    private fun castVolume(session: CastRemote): Double? = session.volume?.let { if (it.muted) 0.0 else it.level }
+
+    private fun requireCast(): CastRemote = cast ?: throw ConnectFailure(ConnectCode.UNREACHABLE)
+
+    private suspend fun setCastVolume(level: Double) {
+        val session = requireCast()
+        session.setVolume(level)
+        if (level > 0 && session.volume?.muted == true) session.setMuted(false)
     }
 
     private suspend fun connectFireTv(device: AppleTvDevice) {
@@ -805,6 +851,8 @@ class AppleTVController(
         textFocusGate.clear()
         remote = null
         googleTv = null
+        cast?.close()
+        cast = null
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
             ap2?.onDisconnect = null
             runCatching { ap2?.close() }
@@ -879,12 +927,12 @@ class AppleTVController(
     }
 
     /** Current session for a freshly bound JS runtime (Metro reload / process restart). */
-    fun isConnected(): Boolean = remote != null || roku != null || fireTv != null || googleTv != null || (ap2 != null && currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
+    fun isConnected(): Boolean = remote != null || roku != null || fireTv != null || googleTv != null || (cast != null && currentDevice?.kind == DeviceKind.CAST) || (ap2 != null && currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
 
-    /** A Fire TV that can't change the volume leaves the keys to the phone. */
-    fun handlesVolumeKeys(): Boolean = isConnected() && (fireTv == null || lastCapabilities?.volume == true)
+    /** A Fire TV or Cast device that can't change the volume leaves the keys to the phone. */
+    fun handlesVolumeKeys(): Boolean = isConnected() && (fireTv == null && cast == null || lastCapabilities?.volume == true)
     fun snapshotPlayback(): NowPlaying? = lastNowPlaying
-    fun snapshotVolume(): Double? = ap2?.volume?.takeIf { currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY) }
+    fun snapshotVolume(): Double? = cast?.let(::castVolume) ?: ap2?.volume?.takeIf { currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY) }
     fun snapshotCapabilities(): MediaCapabilities? = lastCapabilities
 
     fun snapshotConnection(): ConnectionState {
@@ -909,7 +957,7 @@ class AppleTVController(
                 ap2 = session
                 session.onNowPlaying = { np ->
                     if (ap2 === session) {
-                        publishMrpPlayback(session, np)
+                        publishPlayback(np) { ap2 === session }
                     }
                 }
                 session.onDisconnect = { closed.complete(Unit) }
@@ -944,7 +992,16 @@ class AppleTVController(
         }
     }
 
-    private fun publishMrpPlayback(session: Ap2Session, playback: NowPlaying) {
+    /** Also finds a cover if [playback] has none: from [artworkUrl], or by title and artist. */
+    private fun publishPlayback(playback: NowPlaying?, artworkUrl: String? = null, isCurrent: () -> Boolean) {
+        if (playback == null) {
+            artworkJob?.cancel()
+            artworkJob = null
+            artworkKey = null
+            lastNowPlaying = null
+            listener?.onPlaybackChanged(null)
+            return
+        }
         val key = Triple(playback.title.orEmpty(), playback.artist.orEmpty(), playback.appName.orEmpty())
         if (artworkKey != key || playback.artwork != null) {
             artworkJob?.cancel()
@@ -958,11 +1015,13 @@ class AppleTVController(
         } else playback
         lastNowPlaying = resolved
         listener?.onPlaybackChanged(resolved)
-        if (resolved.artwork == null && key.first.isNotBlank() && key.second.isNotBlank() && artworkJob == null) {
+        if (resolved.artwork == null && (artworkUrl != null || key.first.isNotBlank() && key.second.isNotBlank()) && artworkJob == null) {
             artworkJob = scope.launch {
-                val bytes = withContext(Dispatchers.IO) { artworkLookup.find(key.first, key.second, key.third) }
+                val bytes = withContext(Dispatchers.IO) {
+                    artworkUrl?.let(artworkLookup::download) ?: artworkLookup.find(key.first, key.second, key.third)
+                }
                 val current = lastNowPlaying
-                if (bytes != null && ap2 === session && artworkKey == key && current != null && current.artwork == null) {
+                if (bytes != null && isCurrent() && artworkKey == key && current != null && current.artwork == null) {
                     val updated = current.copy(artwork = bytes)
                     lastNowPlaying = updated
                     listener?.onPlaybackChanged(updated)
@@ -1047,6 +1106,7 @@ class AppleTVController(
             return
         }
         volumeGate.withLock {
+            if (currentDevice?.kind == DeviceKind.CAST) { requireCast().setMuted(muted); return@withLock }
             if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
                 val session = ap2 ?: throw IllegalStateException("AirPlay session is not connected")
                 if (muted) { volumeBeforeMute = session.volume ?: volumeBeforeMute; session.setVolume(0.0) }
@@ -1068,7 +1128,8 @@ class AppleTVController(
     suspend fun setVolume(level: Double) {
         if (roku != null) throw UnsupportedOperationException("Use the volume buttons on Roku")
         volumeGate.withLock {
-            if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
+            if (currentDevice?.kind == DeviceKind.CAST) setCastVolume(level)
+            else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).setVolume(level)
             else command { setVolume(level) }
         }
@@ -1117,6 +1178,17 @@ class AppleTVController(
         if (currentDevice?.isGoogleTv == true) { googleTvKey(name).let { key -> buttonGate.withLock { googleCommand { press(key) } } }; return }
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
         roku?.let { r -> buttonGate.withLock { rokuSend(r) { press(name) } }; return }
+        if (currentDevice?.kind == DeviceKind.CAST) {
+            when (name.uppercase()) {
+                "VOLUME_UP" -> nudgeVolume(true)
+                "VOLUME_DOWN" -> nudgeVolume(false)
+                "PLAY_PAUSE" -> playPause()
+                "NEXT" -> requireCast().next()
+                "PREVIOUS" -> requireCast().previous()
+                else -> throw CastUnsupportedException()
+            }
+            return
+        }
         if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
             when (name.uppercase()) {
                 "VOLUME_UP" -> nudgeVolume(true)
@@ -1147,6 +1219,10 @@ class AppleTVController(
                 val session = ap2 ?: throw IllegalStateException("AirPlay session is not connected")
                 session.volumeStep(up)
             }
+            else if (currentDevice?.kind == DeviceKind.CAST) {
+                val level = requireCast().volume?.level ?: throw CastUnsupportedException()
+                setCastVolume((level + if (up) CAST_STEP else -CAST_STEP).coerceIn(0.0, 1.0))
+            }
             else command { press(if (up) Button.VOLUME_UP else Button.VOLUME_DOWN) }
         }
     }
@@ -1169,6 +1245,9 @@ class AppleTVController(
             else if (currentDevice?.isGoogleTv == true) googleCommand { press(googleTvKey("PLAY_PAUSE")) }
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).sendCommand(3)
+            else if (currentDevice?.kind == DeviceKind.CAST) requireCast().let {
+                if (it.playback?.nowPlaying?.playbackState == PlaybackState.PLAYING) it.pause() else it.play()
+            }
             else command { playPause() }
             // A device push received during the command takes precedence.
             if (before != null && lastNowPlaying === before &&
@@ -1193,6 +1272,7 @@ class AppleTVController(
                 googleCommand { press(googleTvKey(if (playing) "PLAY" else "PAUSE")) }
             } else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).sendCommand(if (playing) 1 else 2)
+            else if (currentDevice?.kind == DeviceKind.CAST) requireCast().let { if (playing) it.play() else it.pause() }
             else command { if (playing) play() else pause() }
         }
     }
@@ -1334,6 +1414,7 @@ class AppleTVController(
         touchChannel.close()
         runCatching { remote?.close() }
         googleTv?.close()
+        cast?.close()
         runCatching { ap2?.close() }
         closePairing()
         closeAirPlayPairing()
@@ -1348,11 +1429,12 @@ class AppleTVController(
         // fixed AirPlay control port and is what upstream's app module uses
         // directly for the same reason.
         const val AIRPLAY_PORT = 7000
+        /** The step Google speakers use themselves. */
+        const val CAST_STEP = 0.05
         const val HOLD_THROTTLE_NANOS = 12_000_000L
     }
 }
 
-class TargetUnsupportedException : UnsupportedOperationException("This target is discoverable but control is not supported")
 class TransferUnsupportedException : UnsupportedOperationException("Playback output routing is not supported by this protocol implementation")
 
 class UnknownTargetException : IllegalArgumentException("Unknown playback target")

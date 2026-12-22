@@ -133,7 +133,7 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
   Roku content metadata varies by channel; exact seeking and skip-by-seconds
   are not advertised. This does not add generic HomeKit or all AirPlay TV support.
 - The phone's volume keys control the connected device: Apple TV, Roku, HomePod and
-  other AirPlay speakers, Google TV, and any Fire TV that reports volume support. HomePods ignore
+  other AirPlay speakers, Cast devices, Google TV, and any Fire TV that reports volume support. HomePods ignore
   volume key presses over AirPlay, so the app sets the next level instead.
 - On Android, Fire TV discovery also scans the phone's local IPv4 /24 when
   multicast discovery is unavailable. On a wider subnet, devices outside that
@@ -289,14 +289,23 @@ covers the system media card. The user confirmed the preceding APK appears in
 Samsung's Now Bar; physical Apple TV and this revision's Samsung rendering still
 require hardware verification.
 
+## Google Cast devices
+
+Nest and Google Home speakers, other Cast speakers, Cast TVs and speaker groups made
+in the Google Home app connect directly over the local network, without pairing. The
+app shows what is playing and offers volume, mute, play/pause, next and previous when
+the device says it supports them. A speaker whose volume is fixed shows no volume
+controls. A TV that is also a Google TV appears once, as the Google TV.
+
+This has been tested against a software Cast device, not a physical one.
+
 ## AirPlay targets
 
-Discovery includes AirPlay and Google Cast receivers. HomePods and AirPlay
+Discovery includes AirPlay receivers. HomePods and AirPlay
 receivers can attempt an AirPlay 2 MRP connection using transient HAP pairing
 (PIN 3939 for open network access) or stored credentials from the PIN pairing
 flow. The MRP channel provides now-playing metadata and artwork, play/pause,
-next/previous and volume controls when the receiver exposes them. Google Cast
-receivers are display-only. Compatibility of generic AirPlay receivers is not
+next/previous and volume controls when the receiver exposes them. Compatibility of generic AirPlay receivers is not
 known from DNS-SD alone; an AirPlay 1 receiver or a receiver without the MRP
 tunnel cannot use these controls.
 

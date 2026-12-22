@@ -1,11 +1,9 @@
+import { act } from 'react-test-renderer';
 import { displayKind, kindLabel } from '../src/appletv/deviceKinds';
 import { deviceSections } from '../src/devices/deviceSections';
-import Renderer, { act } from 'react-test-renderer';
-import { deviceKind, isAirPlayTarget, isControllable } from '../src/appletv/deviceKinds';
+import { deviceKind, isAirPlayTarget } from '../src/appletv/deviceKinds';
 import { loadCachedApps, saveCachedApps } from '../src/appletv/iconCache';
-import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
-import { AddDevicePanel } from '../src/devices/AddDevicePanel';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -15,29 +13,15 @@ jest.mock('react-native-gesture-handler', () => ({
 
 const base = { address: '10.0.0.2', port: 7000, model: null, identifier: null };
 const tv: AppleTVDeviceInfo = { ...base, id: 'tv', name: 'Living Room', model: 'AppleTV14,1' };
-const homepod: AppleTVDeviceInfo = { ...base, id: 'hp', name: 'Kitchen HomePod', model: 'AudioAccessory5,1', kind: 'homepod', controllable: false };
+const homepod: AppleTVDeviceInfo = { ...base, id: 'hp', name: 'Kitchen HomePod', model: 'AudioAccessory5,1', kind: 'homepod' };
 
 afterEach(() => jest.restoreAllMocks());
 
 test('device kind falls back to the model for older native builds', () => {
   expect(deviceKind({ ...base, id: 'a', name: 'a', model: 'Roku Ultra' })).toBe('roku');
   expect(deviceKind({ ...base, id: 'b', name: 'b', model: 'AudioAccessory1,1' })).toBe('homepod');
-  expect(isControllable(tv)).toBe(true);
-  expect(isControllable(homepod)).toBe(false);
   expect(isAirPlayTarget(homepod)).toBe(true);
   expect(isAirPlayTarget(tv)).toBe(false);
-});
-
-test('display-only devices are listed and marked as not supported', async () => {
-  appleTVStore.setDiscovered([homepod]);
-  let tree!: Renderer.ReactTestRenderer;
-  await act(async () => { tree = Renderer.create(<AddDevicePanel onDone={jest.fn()} />); });
-  const json = JSON.stringify(tree.toJSON());
-  expect(json).toContain('Kitchen HomePod');
-  expect(json).toContain('Not supported');
-  expect(tree.root.findAll(n => String(n.props.accessibilityLabel).startsWith('Kitchen HomePod') && typeof n.props.onPress === 'function')).toHaveLength(0);
-  await act(async () => { tree.unmount(); });
-  appleTVStore.setDiscovered([]);
 });
 
 test('the app list for a TV round-trips through persistent storage', async () => {
@@ -130,4 +114,12 @@ test('HomePod size comes from the model, and an unknown one counts as a mini', (
     displayKind({ id: 'h', name: 'H', address: '', port: 1, identifier: null, kind: 'homepod', model });
   expect(['AudioAccessory1,1', 'AudioAccessory6,1', 'AudioAccessory5,1', null].map(kind))
     .toEqual(['homepod', 'homepod', 'homepod_mini', 'homepod_mini']);
+});
+
+test('Cast devices are told apart by model, and a Nest Hub counts as a speaker', () => {
+  const cast = (model: string, hasScreen = false): AppleTVDeviceInfo =>
+    ({ id: model, name: model, address: '', port: 8009, identifier: `cast:${model}`, kind: 'cast', model, hasScreen });
+  const devices = [cast('Chromecast', true), cast('Google Nest Hub', true), cast('Google Home Mini'), cast('Nest Audio'), cast('Google Home'), cast('SRS-X77'), cast('Google Cast Group')];
+  expect(devices.map(kindLabel)).toEqual(['Cast TV', 'Nest Hub', 'Nest Mini', 'Nest Audio', 'Google Home', 'Cast speaker', 'Speaker group']);
+  expect(deviceSections(devices).map(section => section.devices.length)).toEqual([1, 6]);
 });

@@ -21,7 +21,7 @@ class PlistTest {
     private val vectors: Map<String, Any?> by lazy {
         val json = javaClass.getResourceAsStream("/plistvectors.json")!!.readBytes().decodeToString()
         @Suppress("UNCHECKED_CAST")
-        MiniJson.parse(json) as Map<String, Any?>
+        Json.parse(json) as Map<String, Any?>
     }
 
     private fun hex(name: String) = vectors[name] as String

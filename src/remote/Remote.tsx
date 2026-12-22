@@ -3,7 +3,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import type { Rect } from '../adaptive/geometry';
-import { deviceKind, isAirPlayTarget, kindLabel } from '../appletv/deviceKinds';
+import { deviceKind, isMediaTarget, kindLabel } from '../appletv/deviceKinds';
 import type { ConnectionState, PlaybackInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
@@ -60,7 +60,11 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
   const fireTv = kind === 'fire_tv';
   // These don't say what is playing or whether they are on, but have a toggle for both.
   const toggles = fireTv || kind === 'android_tv';
-  const speaker = live && isAirPlayTarget(connection.device);
+  const speaker = live && isMediaTarget(connection.device);
+  // Some TVs leave the volume to an amplifier, and some speakers fix it.
+  const fixedVolume = fireTv ? !capabilities?.volume : speaker && capabilities?.volume === false;
+  // What a Cast speaker takes depends on the app playing to it.
+  const refuses = (command: 'play' | 'nextTrack' | 'previousTrack') => kind === 'cast' && !capabilities?.[command];
 
   // These belong to one device.
   useEffect(() => {
@@ -124,7 +128,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       name={device?.name ?? 'Choose a device'}
       label={device ? `${device.name}, ${kindLabel(device)}. Change device` : 'Choose a device'}
       leading={device ? <PillIcon device={device} /> : <Icon name="devices" />}
-      before={fireTv && !capabilities?.volume ? null : (
+      before={fixedVolume ? null : (
         <RoundButton
           icon="volume_off"
           accessibilityLabel={muted ? 'Unmute' : 'Mute'}
@@ -148,9 +152,9 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
   const playLabel = toggles ? 'Play or pause' : playing ? 'Pause' : 'Play';
   const keys = speaker ? (
     <Keys scale={scale} narrow={narrow}>
-      <RoundButton size={84 * scale} iconSize={32} icon="skip_previous" accessibilityLabel="Previous" onPress={() => commands.pressButton('PREVIOUS')} />
-      <RoundButton size={116 * scale} iconSize={42} icon={playIcon} accessibilityLabel={playLabel} fill="primaryContainer" color="onPrimaryContainer" onPress={() => commands.playPause()} />
-      <RoundButton size={84 * scale} iconSize={32} icon="skip_next" accessibilityLabel="Next" onPress={() => commands.pressButton('NEXT')} />
+      <RoundButton size={84 * scale} iconSize={32} icon="skip_previous" accessibilityLabel="Previous" disabled={refuses('previousTrack')} onPress={() => commands.pressButton('PREVIOUS')} style={refuses('previousTrack') ? DIM : null} />
+      <RoundButton size={116 * scale} iconSize={42} icon={playIcon} accessibilityLabel={playLabel} fill="primaryContainer" color="onPrimaryContainer" disabled={refuses('play')} onPress={() => commands.playPause()} style={refuses('play') ? DIM : null} />
+      <RoundButton size={84 * scale} iconSize={32} icon="skip_next" accessibilityLabel="Next" disabled={refuses('nextTrack')} onPress={() => commands.pressButton('NEXT')} style={refuses('nextTrack') ? DIM : null} />
     </Keys>
   ) : (
     <Keys scale={scale} narrow={narrow} dim={!live}>
@@ -179,7 +183,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       pullable={pullable && live && !speaker && !entry.open && !ring}
     />
   );
-  const slider = speaker ? <VolumeSlider volume={volume} muted={muted} onChange={commands.setVolume} /> : null;
+  const slider = speaker && !fixedVolume ? <VolumeSlider volume={volume} muted={muted} onChange={commands.setVolume} /> : null;
   const field = entry.open && showField ? <TypeField entry={entry} /> : null;
 
   if (row) {

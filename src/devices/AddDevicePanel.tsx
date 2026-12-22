@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { codeLength, deviceNoun, isControllable, isRokuControlCode, kindLabel } from '../appletv/deviceKinds';
+import { codeLength, deviceNoun, isRokuControlCode, kindLabel } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { NearbyPermissionCard } from '../components/NearbyPermissionCard';
 import { RokuControlGuide } from '../components/RokuControlGuide';
 import { useColors, useStyles, type Colors } from '../theme/theme';
 import { Button, RoundButton } from '../ui/Button';
-import { Row, Section, Value } from '../ui/List';
+import { Row, Section } from '../ui/List';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { FONT, Text } from '../ui/Text';
@@ -73,24 +73,21 @@ export function AddDevicePanel({ onBack, onDone, onPick, onSettings }: AddDevice
       ) : null}
       {deviceSections(found).map(section => (
         <Section key={section.title} title={section.title}>
-          {section.devices.map(device => {
-            const supported = isControllable(device);
-            return (
-              <Row
-                key={device.id}
-                title={device.name}
-                detail={kindLabel(device)}
-                leading={<DeviceIcon device={device} color={supported ? colors.onSurface : colors.onSurfaceVariant} />}
-                onPress={supported ? () => choose(device) : undefined}
-                disabled={!supported || busyId != null}
-                trailing={!supported ? <Value>Not supported</Value> : busyId === device.id ? <Spinner size={20} /> : undefined}
-              />
-            );
-          })}
+          {section.devices.map(device => (
+            <Row
+              key={device.id}
+              title={device.name}
+              detail={kindLabel(device)}
+              leading={<DeviceIcon device={device} color={colors.onSurface} />}
+              onPress={() => choose(device)}
+              disabled={busyId != null}
+              trailing={busyId === device.id ? <Spinner size={20} /> : undefined}
+            />
+          ))}
         </Section>
       ))}
       <Section>
-        <Row icon="wifi" title="Don't see it?" detail="Use the same Wi-Fi as your TV" />
+        <Row icon="wifi" title="Don't see it?" detail="Use the same Wi-Fi as your TV or speaker" />
       </Section>
     </Page>
   );

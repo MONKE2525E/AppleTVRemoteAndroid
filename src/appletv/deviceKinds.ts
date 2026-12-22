@@ -10,12 +10,6 @@ export function deviceKind(device: AppleTVDeviceInfo): DeviceKind {
   return 'apple_tv';
 }
 
-/** Whether the app can pair with and drive this device today. */
-export function isControllable(device: AppleTVDeviceInfo): boolean {
-  if (device.controllable !== undefined) return device.controllable;
-  const kind = deviceKind(device);
-  return kind === 'apple_tv' || kind === 'roku' || kind === 'fire_tv';
-}
 
 /** HomePods and AirPlay receivers connect over AirPlay 2 rather than Companion Link. */
 export function isAirPlayTarget(device: AppleTVDeviceInfo): boolean {
@@ -23,14 +17,28 @@ export function isAirPlayTarget(device: AppleTVDeviceInfo): boolean {
   return kind === 'homepod' || kind === 'airplay';
 }
 
-/** HomePods and other AirPlay speakers, but not TVs with AirPlay built in. */
-export const isSpeaker = (device: AppleTVDeviceInfo) => isAirPlayTarget(device) && !device.hasScreen;
+/** Devices that only play media: they get volume, play and skip instead of a remote. */
+export const isMediaTarget = (device: AppleTVDeviceInfo) => isAirPlayTarget(device) || deviceKind(device) === 'cast';
+
+/** Speakers, but not TVs with AirPlay or Cast built in. A Nest Hub is a speaker that happens to have a screen. */
+export const isSpeaker = (device: AppleTVDeviceInfo) =>
+  isMediaTarget(device) && (!device.hasScreen || displayKind(device) === 'nest_hub');
 
 /** What to draw. An AirPlay TV connects like a speaker but looks like a TV, and HomePods come in two sizes. */
-export type DisplayKind = DeviceKind | 'airplay_tv' | 'homepod_mini' | 'chromecast';
+export type DisplayKind = DeviceKind | 'airplay_tv' | 'homepod_mini' | 'cast_tv' | 'cast_group' | 'google_home' | 'nest_audio' | 'nest_mini' | 'nest_hub';
+
+function castKind(device: AppleTVDeviceInfo): DisplayKind {
+  const model = device.model ?? '';
+  if (model === 'Google Cast Group') return 'cast_group';
+  if (/Hub/.test(model)) return 'nest_hub';
+  if (device.hasScreen) return 'cast_tv';
+  if (/(Nest|Home) Mini/.test(model)) return 'nest_mini';
+  if (/Nest Audio/.test(model)) return 'nest_audio';
+  return model === 'Google Home' ? 'google_home' : 'cast';
+}
 export function displayKind(device: AppleTVDeviceInfo): DisplayKind {
   const kind = deviceKind(device);
-  if (kind === 'android_tv' && !isControllable(device)) return 'chromecast';
+  if (kind === 'cast') return castKind(device);
   if (kind === 'airplay' && device.hasScreen) return 'airplay_tv';
   // AudioAccessory1,x and 6,x are the full-size HomePods; 5,x is the mini.
   if (kind === 'homepod' && !/^AudioAccessory[16],/.test(device.model ?? '')) return 'homepod_mini';
@@ -45,7 +53,13 @@ const KIND_LABELS: Record<DisplayKind, string> = {
   airplay: 'AirPlay speaker',
   airplay_tv: 'AirPlay TV',
   android_tv: 'Google TV or Android TV',
-  chromecast: 'Chromecast',
+  cast: 'Cast speaker',
+  cast_tv: 'Cast TV',
+  cast_group: 'Speaker group',
+  google_home: 'Google Home',
+  nest_audio: 'Nest Audio',
+  nest_mini: 'Nest Mini',
+  nest_hub: 'Nest Hub',
   fire_tv: 'Fire TV',
 };
 

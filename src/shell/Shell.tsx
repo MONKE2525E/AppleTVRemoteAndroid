@@ -4,7 +4,7 @@ import Animated from 'react-native-reanimated';
 import type { Rect } from '../adaptive/geometry';
 import { useAdaptiveLayout } from '../adaptive/useAdaptiveLayout';
 import { track } from '../analytics/analytics';
-import { deviceKind, isAirPlayTarget } from '../appletv/deviceKinds';
+import { deviceKind, isMediaTarget } from '../appletv/deviceKinds';
 import { useAppIconCache } from '../appletv/useAppIconCache';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { AppsPanel } from '../apps/AppsPanel';
@@ -47,7 +47,7 @@ export function Shell() {
 
   const device = connection.state === 'connected' ? connection.device : null;
   const deviceType = device ? deviceKind(device) : null;
-  const hasApps = device !== null && !isAirPlayTarget(device);
+  const hasApps = device !== null && !isMediaTarget(device);
   const nothingSaved = connection.state === 'disconnected' && devices.length === 0;
 
   useAppIconCache(device, apps);

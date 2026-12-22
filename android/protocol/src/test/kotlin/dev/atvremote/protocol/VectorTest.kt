@@ -24,7 +24,7 @@ class VectorTest {
     private val vectors: Map<String, Any?> by lazy {
         val json = javaClass.getResourceAsStream("/vectors.json")!!.readBytes().decodeToString()
         @Suppress("UNCHECKED_CAST")
-        MiniJson.parse(json) as Map<String, Any?>
+        Json.parse(json) as Map<String, Any?>
     }
 
     @Suppress("UNCHECKED_CAST")
