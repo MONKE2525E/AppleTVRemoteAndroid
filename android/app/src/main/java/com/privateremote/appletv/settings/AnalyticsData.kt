@@ -16,8 +16,7 @@ object AnalyticsData {
         File(dataDir, "shared_prefs").list()
             ?.filter { it.startsWith("posthog-android-") }
             ?.forEach { context.deleteSharedPreferences(it.removeSuffix(".xml")) }
-        val queues = listOf("posthog-disk-queue", "posthog-disk-replay-queue", "posthog-disk-logs-queue")
-        (queues.map { File(context.cacheDir, it) } + File(dataDir, "app_app_posthog-disk-queue"))
-            .forEach { it.deleteRecursively() }
+        val queues = context.cacheDir.listFiles { file -> file.name.startsWith("posthog-") }.orEmpty().toList()
+        (queues + File(dataDir, "app_app_posthog-disk-queue")).forEach { it.deleteRecursively() }
     }
 }
