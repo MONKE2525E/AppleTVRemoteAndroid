@@ -22,6 +22,9 @@ val AppleTvDevice.isFireTv: Boolean get() = identifier?.startsWith("firetv:") ==
 class FireTvRemote(private val device: AppleTvDevice, certificate: String? = null, private val token: String? = null, private val dialPort: Int = 8009) {
     private var fingerprint: String? = certificate
 
+    /** When this app last started the TV's remote service, which also turns the TV on. */
+    @Volatile private var activatedAt: Long? = null
+
     suspend fun startPairing() {
         withActivation { request("/v1/FireTV/pin/display", JSONObject().put("friendlyName", "Android Remote")) }
     }
@@ -56,7 +59,21 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
             conn.setFixedLengthStreamingMode(0)
             conn.outputStream.close()
             if (conn.responseCode !in 200..299) throw IOException("Fire TV activation failed (HTTP ${conn.responseCode})")
+            activatedAt = System.nanoTime()
         } finally { conn.disconnect() }
+    }
+
+    /**
+     * Turns the TV off or on, whichever it isn't. After a few minutes in standby it stops listening, and activating
+     * it turns it on. A press just after that was meant to turn it on, so it must not toggle it back off.
+     */
+    private suspend fun pressPower() {
+        if (activatedAt?.let { System.nanoTime() - it < 10_000_000_000 } != true) {
+            try { request("/v1/FireTV?action=power"); return }
+            catch (e: java.net.ConnectException) { activate(); kotlinx.coroutines.delay(1000) }
+        }
+        request("/v1/FireTV?action=wakeup")
+        activatedAt = null
     }
 
     suspend fun press(name: String) {
@@ -67,6 +84,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
             "RIGHT" -> "dpad_right"
             "SELECT" -> "select"
             "BACK", "MENU" -> "back"
+            "POWER" -> { pressPower(); return }
             "HOME", "TV" -> "home"
             "PLAY_PAUSE" -> { request("/v1/media?action=play", method = "POST"); return }
             else -> throw UnsupportedOperationException("This control is not supported on Fire TV")
