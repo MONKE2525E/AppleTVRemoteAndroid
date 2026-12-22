@@ -6,6 +6,7 @@ import { runOnJS } from 'react-native-worklets';
 import { triggerHaptic, type HapticStyle } from '../haptics/haptics';
 import { useColors, type Colors } from '../theme/theme';
 import { PRESS_IN, PRESS_OUT } from './motion';
+import { ANY_DISTANCE, ANY_DURATION, LONG_PRESS_MS } from './touch';
 
 interface PressProps extends Pick<AccessibilityProps, 'accessibilityHint' | 'accessibilityLiveRegion'> {
   onPress?: () => void;
@@ -46,7 +47,7 @@ export function Press({
   };
 
   const tap = Gesture.Tap()
-    .maxDuration(onLongPress ? 400 : 10_000)
+    .maxDuration(ANY_DURATION)
     .enabled(!disabled)
     .onBegin(() => {
       'worklet';
@@ -62,7 +63,9 @@ export function Press({
     });
   const longPress = Gesture.LongPress()
     .enabled(!disabled && !!onLongPress)
-    .minDuration(420)
+    // A finger that shifts while holding still counts. Leaving the button cancels.
+    .maxDistance(ANY_DISTANCE)
+    .minDuration(LONG_PRESS_MS)
     .onStart(() => {
       'worklet';
       runOnJS(activateLong)();

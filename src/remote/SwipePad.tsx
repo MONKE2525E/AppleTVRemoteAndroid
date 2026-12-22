@@ -6,6 +6,7 @@ import { runOnJS } from 'react-native-worklets';
 import { appleTV } from '../appletv/client';
 import type { RemoteButton } from '../appletv/types';
 import { useStyles, type Colors } from '../theme/theme';
+import { ANY_DURATION } from '../ui/touch';
 
 const SWIPE_MIN = 24;
 const DOT = 96;
@@ -33,8 +34,9 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
 
   const tap = Gesture.Tap()
-    .maxDuration(350)
-    .maxDistance(14)
+    .maxDuration(ANY_DURATION)
+    // Up to where a swipe takes over, so no movement falls between the two.
+    .maxDistance(SWIPE_MIN)
     .onBegin(event => {
       'worklet';
       x.value = event.x;
