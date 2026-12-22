@@ -1,6 +1,7 @@
 package com.privateremote.appletv.updates
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import com.privateremote.appletv.BuildConfig
@@ -11,6 +12,11 @@ import java.net.URL
 import java.security.MessageDigest
 
 class GitHubUpdater(private val context: Context) {
+    private companion object {
+        // v1.4.0 reads update.json, which stays on the last release it can install.
+        const val MANIFEST = "update-v2.json"
+    }
+
     val repository = BuildConfig.UPDATE_REPOSITORY
     private val packageManager get() = context.packageManager
     @Suppress("DEPRECATION")
@@ -40,7 +46,7 @@ class GitHubUpdater(private val context: Context) {
     }
 
     fun latest(): UpdateRelease? {
-        val connection = connection("https://github.com/$repository/releases/latest/download/update.json")
+        val connection = connection("https://github.com/$repository/releases/latest/download/$MANIFEST")
         try {
             if (connection.responseCode == 404) return null
             check(connection.responseCode == 200) { "GitHub update check failed (${connection.responseCode})" }
@@ -99,16 +105,20 @@ class GitHubUpdater(private val context: Context) {
 
     @Suppress("DEPRECATION")
     private fun verifyPackage(file: File, release: UpdateRelease) {
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        // Android 9 leaves an archive's signingInfo null unless GET_SIGNATURES is requested too.
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES else PackageManager.GET_SIGNATURES
         val archive = packageManager.getPackageArchiveInfo(file.absolutePath, flags) ?: error("Invalid Android package")
-        val current = packageManager.getPackageInfo(context.packageName, flags)
+        val installed = packageManager.getPackageInfo(context.packageName, flags)
         val code = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
         require(archive.packageName == context.packageName && code == release.versionCode) { "APK identity or version does not match" }
-        fun certificates(info: android.content.pm.PackageInfo): Set<String> {
-            val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-            return signatures.orEmpty().map { it.toCharsString() }.toSet()
-        }
-        val trusted = certificates(current)
-        require(trusted.isNotEmpty() && trusted == certificates(archive)) { "APK signing certificate does not match this app" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun digests(signatures: Array<android.content.pm.Signature>?): Set<String> =
+            signatures.orEmpty().map { signature -> digest.digest(signature.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
+        // Before API 28 there is no signing history; GET_SIGNATURES reports the oldest signer of a rotated APK.
+        fun current(info: PackageInfo) = digests(if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
+        val history = if (Build.VERSION.SDK_INT >= 28) {
+            archive.signingInfo?.takeUnless { it.hasMultipleSigners() }?.signingCertificateHistory
+        } else null
+        require(SigningTrust.accepts(current(installed), current(archive), digests(history))) { "APK signing certificate does not match this app" }
     }
 }

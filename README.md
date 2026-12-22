@@ -150,16 +150,40 @@ needed. Playback connections and saved pairings remain during normal updates.
 To publish a new version, increase both values in `version.properties`, push the
 change, and run **Publish release** from the repository's Actions tab. The workflow
 runs checks, builds a signed universal APK, and publishes `TVRemote.apk`,
-`update.json`, and `SHA256SUMS`. Keep version codes increasing and keep the same
-signing key. Existing release versions cannot be overwritten by the workflow.
+`update.json`, `update-v2.json`, and `SHA256SUMS`. Fill in the **notes** input to
+write the release notes yourself. Keep version codes increasing. Existing release
+versions cannot be overwritten by the workflow.
 
 The repository uses GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`.
 Signing keys, local SDK files, saved device credentials, and build outputs are
-excluded from source control. The release currently preserves the original
-app's debug signing identity for compatibility with installations made before
-this repository existed. Switching signing identities requires reinstalling
-the app unless a signing migration is implemented.
+excluded from source control.
+
+### Signing key rotation
+
+Releases up to now use the original app's public debug signing identity. The app
+is moving to a private key with an APK Signature Scheme v3 lineage, so installed
+copies update in place without reinstalling.
+
+- **1.5.0 is the bridge.** It is still signed with the old key, and its updater
+  also accepts the pinned new certificate when the APK's signing history includes
+  the installed one. Publish it before any rotated release.
+- Version 1.4.0 and earlier read `update.json` and cannot accept a rotated APK.
+  For every version after 1.5.0, the workflow copies `update.json` from the
+  v1.5.0 release, so those installs update to the bridge first. Do not delete
+  that release or its files.
+- On Android 9, the in-app updater in 1.4.0 and earlier rejects every APK.
+  Those installs need the 1.5.0 APK downloaded and opened once; this keeps app
+  data.
+- 1.5.0 and later read `update-v2.json`, which describes the newest release.
+- After installing a rotated release, the app refuses APKs signed only with the
+  old key.
+- Android 8.0 and 8.1 do not support rotation. They keep seeing the old key, so
+  that public key can still sign an update they will accept.
+
+The publish workflow does not sign with the new key yet. `scripts/sign-rotated.sh`
+signs a built APK locally; its header lists the inputs. Keep the new keystore,
+its password, and the lineage file backed up outside the repository.
 
 The vendored protocol code and notices are in `android/protocol/`.
 
