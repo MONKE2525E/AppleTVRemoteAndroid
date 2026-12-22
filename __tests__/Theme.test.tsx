@@ -1,6 +1,7 @@
 import Renderer, { act } from 'react-test-renderer';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 import { loadThemePreferences, setInputMode, useInputMode, useThemeMode } from '../src/settings/preferences';
+import { ThemeProvider } from '../src/theme/theme';
 import { SCHEMES } from '../src/theme/schemes';
 import { rolesFromWallpaper, type WallpaperPalettes } from '../src/theme/wallpaper';
 
@@ -85,4 +86,12 @@ test('a choice made while the stored one loads wins', async () => {
   await act(async () => { resolve('swipe'); });
   expect(seen.value).toBe('buttons');
   await unmount();
+});
+
+test('the media notification gets a deep theme colour, also in light mode', async () => {
+  jest.mocked(NativeAppSettings.getPreference).mockImplementation(async () => null);
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<ThemeProvider>{null}</ThemeProvider>); });
+  expect(NativeAppSettings.setPreference).toHaveBeenCalledWith('mediaColor', SCHEMES.blue.dark.primaryContainer);
+  await act(async () => { tree.unmount(); });
 });

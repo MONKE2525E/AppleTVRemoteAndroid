@@ -86,6 +86,7 @@ class AppleTVController(
     private val artworkLookup = ArtworkLookup(appContext)
     private var artworkJob: Job? = null
     private var artworkKey: Triple<String, String, String>? = null
+    private var artworkUrl: String? = null
 
     var listener: AppleTVListener? = null
 
@@ -971,7 +972,7 @@ class AppleTVController(
                 ap2 = session
                 session.onNowPlaying = { np ->
                     if (ap2 === session) {
-                        publishPlayback(np) { ap2 === session }
+                        publishPlayback(np, np.artworkUrl) { ap2 === session }
                     }
                 }
                 session.onDisconnect = { closed.complete(Unit) }
@@ -1012,15 +1013,17 @@ class AppleTVController(
             artworkJob?.cancel()
             artworkJob = null
             artworkKey = null
+            this.artworkUrl = null
             lastNowPlaying = null
             listener?.onPlaybackChanged(null)
             return
         }
         val key = Triple(playback.title.orEmpty(), playback.artist.orEmpty(), playback.appName.orEmpty())
-        if (artworkKey != key || playback.artwork != null) {
+        if (artworkKey != key || this.artworkUrl != artworkUrl || playback.artwork != null) {
             artworkJob?.cancel()
             artworkJob = null
             artworkKey = key
+            this.artworkUrl = artworkUrl
         }
         val previous = lastNowPlaying
         val resolved = if (playback.artwork == null && previous != null &&

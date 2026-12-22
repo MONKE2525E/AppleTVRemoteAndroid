@@ -69,6 +69,9 @@ object Mrp {
     // ContentItemMetadata rather than inferring.
     const val META_ELAPSED = 35
     const val META_DURATION = 14
+    const val META_ARTWORK_URL = 70
+    // Often a template, such as https://…/{w}x{h}{c}.{f}
+    const val META_ARTWORK_IDENTIFIER = 80
 
     /**
      * DEVICE_INFO must be the very first message sent; the device stays silent
@@ -181,6 +184,8 @@ data class NowPlaying(
     val duration: Double? = null,
     val elapsedTime: Double? = null,
     val artwork: ByteArray? = null,
+    /** Where to fetch the picture when the device only says where it is. */
+    val artworkUrl: String? = null,
 ) {
     val isActive: Boolean
         get() = title != null || artist != null || playbackState != PlaybackState.UNKNOWN
@@ -219,8 +224,9 @@ data class NowPlaying(
             album == other.album && appName == other.appName &&
             playbackState == other.playbackState &&
             duration == other.duration && elapsedTime == other.elapsedTime &&
+            artworkUrl == other.artworkUrl &&
             (artwork?.contentEquals(other.artwork) ?: (other.artwork == null))
 
     override fun hashCode(): Int =
-        listOf(title, artist, album, appName, playbackState, duration, elapsedTime).hashCode()
+        listOf(title, artist, album, appName, playbackState, duration, elapsedTime, artworkUrl).hashCode()
 }

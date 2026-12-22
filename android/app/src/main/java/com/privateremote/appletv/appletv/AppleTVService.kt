@@ -8,13 +8,15 @@ import android.util.Log
 import android.os.Handler
 import android.os.Looper
 import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.settings.AppSettingsModule
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Binder
 import android.os.IBinder
 import androidx.media3.common.util.UnstableApi
 import android.os.Bundle
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Color
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
@@ -56,16 +58,31 @@ class AppleTVService : MediaSessionService() {
 
     private val backCommand = SessionCommand(PlaybackLiveUpdate.ACTION_BACK, Bundle.EMPTY)
     private val forwardCommand = SessionCommand(PlaybackLiveUpdate.ACTION_FORWARD, Bundle.EMPTY)
-    private val fallbackArtwork by lazy {
-        val drawable = packageManager.getApplicationIcon(packageName)
-        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, 256, 256)
-        drawable.draw(Canvas(bitmap))
-        ByteArrayOutputStream().use { output ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-            bitmap.recycle()
-            output.toByteArray()
-        }
+    private val settings by lazy { getSharedPreferences(AppSettingsModule.PREFERENCES, MODE_PRIVATE) }
+    private var plainArtwork: Pair<Int, ByteArray>? = null
+
+    /**
+     * Stands in for missing artwork. Without any, the system draws the app icon behind the controls.
+     * The app's theme picks the colour, in src/theme/theme.tsx.
+     */
+    private fun plainArtwork(): ByteArray {
+        val color = settings.getString(MEDIA_COLOR, null)?.let { runCatching { Color.parseColor(it) }.getOrNull() } ?: Color.BLACK
+        plainArtwork?.let { (last, bytes) -> if (last == color) return bytes }
+        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        bitmap.recycle()
+        plainArtwork = color to bytes
+        return bytes
+    }
+
+    private val onSettings = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == MEDIA_COLOR && widgetPlayback != null) present() }
+
+    private fun present() {
+        val presentation = widgetPlayback?.let { if (it.artwork == null) it.copy(artwork = plainArtwork()) else it }
+        mediaAdapter?.update(presentation)
+        liveUpdate.update(presentation)
+        mainHandler.removeCallbacks(refreshPlayback)
+        refreshPlayback.run()
     }
 
     private fun mediaButtons(): List<CommandButton> = if (!supportsSeek && !rokuTransport) emptyList() else listOf(
@@ -152,6 +169,7 @@ class AppleTVService : MediaSessionService() {
         // Clear the previous card immediately on upgrade, even if reconnecting fails.
         getSystemService(NotificationManager::class.java).cancel(PlaybackLiveUpdate.ID)
         liveUpdate = PlaybackLiveUpdate(this)
+        settings.registerOnSharedPreferenceChangeListener(onSettings)
         val scope = CoroutineScope(SupervisorJob() + logUncaught("AppleTVService"))
         serviceScope = scope
         val c = AppleTVController(applicationContext, scope)
@@ -219,6 +237,7 @@ class AppleTVService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        settings.unregisterOnSharedPreferenceChangeListener(onSettings)
         mainHandler.removeCallbacksAndMessages(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(PlaybackLiveUpdate.ID)
@@ -320,11 +339,7 @@ class AppleTVService : MediaSessionService() {
         override fun onPlaybackChanged(playback: NowPlaying?) {
             mainHandler.post {
                 widgetPlayback = playback
-                val presentation = playback?.let { if (it.artwork == null) it.copy(artwork = fallbackArtwork) else it }
-                mediaAdapter?.update(presentation)
-                liveUpdate.update(presentation)
-                mainHandler.removeCallbacks(refreshPlayback)
-                refreshPlayback.run()
+                present()
                 refreshWidget()
             }
             subscribers.forEach { it.onPlaybackChanged(playback) }
@@ -349,4 +364,7 @@ class AppleTVService : MediaSessionService() {
         }
     }
 
+    private companion object {
+        const val MEDIA_COLOR = "mediaColor"
+    }
 }

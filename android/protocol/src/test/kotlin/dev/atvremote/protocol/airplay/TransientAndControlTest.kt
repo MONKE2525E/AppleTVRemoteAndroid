@@ -78,4 +78,23 @@ class TransientAndControlTest {
         assertEquals(listOf(0.25, 0.5), heard)
         assertEquals(0.5, session.volume)
     }
+
+    @Test fun artworkAddressBelongsToOneItem() {
+        val session = Ap2Session("tv.invalid", null, CoroutineScope(Job()))
+        var url: String? = null
+        session.onNowPlaying = { url = it.artworkUrl }
+        fun play(metadata: Protobuf.Builder) = session.handleProtobuf(Protobuf.decode(Protobuf.Builder().varint(1, 4)
+            .message(9, Protobuf.Builder()
+                .message(9, Protobuf.Builder().message(2, Protobuf.Builder().string(2, "com.example.player")))
+                .message(3, Protobuf.Builder().message(2, Protobuf.Builder().message(2, metadata)))).build()))
+        play(Protobuf.Builder().string(1, "One").string(70, "https://example.com/one.jpg"))
+        assertEquals("https://example.com/one.jpg", url)
+        play(Protobuf.Builder().string(1, "Two"))
+        assertEquals(null, url)
+        play(Protobuf.Builder().string(1, "Two").string(80, "https://example.com/{w}x{h}{c}.{f}").string(70, "https://example.com/two.jpg"))
+        assertEquals("https://example.com/1024x1024bb.jpg", url)
+        // An identifier that isn't an address.
+        play(Protobuf.Builder().string(1, "Three").string(80, "abc123").string(70, "https://example.com/three.jpg"))
+        assertEquals("https://example.com/three.jpg", url)
+    }
 }

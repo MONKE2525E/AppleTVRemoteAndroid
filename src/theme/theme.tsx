@@ -70,6 +70,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const roles: ColorRoles = SCHEMES[name][mode];
     return withSurfaces(matchWallpaper && palettes ? rolesFromWallpaper(palettes, mode === 'dark', roles) : roles);
   }, [name, mode, matchWallpaper, palettes]);
+  // A deep shade in both modes, because the system draws white controls on it.
+  const mediaColor = matchWallpaper && palettes ? rolesFromWallpaper(palettes, true, SCHEMES[name].dark).primaryContainer : SCHEMES[name].dark.primaryContainer;
+  // Read by AppleTVService.kt, for the media notification of something without artwork.
+  useEffect(() => NativeAppSettings.setPreference('mediaColor', mediaColor), [mediaColor]);
   // System bars, the keyboard and system dialogs follow the app's choice, not the phone's.
   useEffect(() => Appearance.setColorScheme(mode), [mode]);
   return (
