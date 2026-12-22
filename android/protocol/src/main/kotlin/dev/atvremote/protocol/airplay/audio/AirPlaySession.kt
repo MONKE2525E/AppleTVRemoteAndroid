@@ -41,7 +41,7 @@ internal class StreamStart(val controlPort: Int, val timingPort: Int, val key: B
  * The control side of playing to one speaker: it asks for the stream, sets the
  * volume and keeps the session alive. The sound itself is sent by [AirPlayGroup].
  */
-abstract class AirPlaySession internal constructor(protected val target: AirPlaySpeaker, private val join: () -> StreamStart) : SpeakerSession {
+abstract class AirPlaySession internal constructor(protected val target: AirPlaySpeaker, private val join: suspend () -> StreamStart) : SpeakerSession {
     internal val connection = AirPlayConnection(target.host, target.port)
     private val requests = Mutex()
 
@@ -81,7 +81,8 @@ abstract class AirPlaySession internal constructor(protected val target: AirPlay
         body: ByteArray? = null,
         contentType: String? = null,
         uri: String? = null,
-    ): HttpResponse = requests.withLock { connection.exchange(method, uri, headers = headers, body = body, contentType = contentType) }
+        protocol: String = "RTSP/1.0",
+    ): HttpResponse = requests.withLock { connection.exchange(method, uri, protocol, headers = headers, body = body, contentType = contentType) }
 
     internal fun HttpResponse.orFail(step: String): HttpResponse =
         if (isSuccess) this else throw IOException("$step refused: $code $message")
@@ -114,26 +115,29 @@ abstract class AirPlaySession internal constructor(protected val target: AirPlay
     }
 }
 
-/**
- * AirPlay 2 realtime audio, timed by NTP.
- *
- * AirPlay 2 can also be timed by PTP, but that needs UDP ports 319 and 320,
- * which Android keeps from apps. HomePods and Apple TVs take NTP. Some other
- * makes only take PTP and refuse this session at the first SETUP.
- */
-internal class AirPlay2Session(
+/** Signing in and the session around a stream, which is the same whatever is played in it. */
+internal abstract class AirPlay2Base(
     target: AirPlaySpeaker,
-    join: () -> StreamStart,
+    join: suspend () -> StreamStart,
     private val scope: CoroutineScope,
     private val deviceName: String,
 ) : AirPlaySession(target, join) {
     override val encrypted = true
     private var events: EventChannel? = null
+    protected val sessionUuid = UUID.randomUUID().toString().uppercase()
 
     override suspend fun start(at: StreamStart) {
         val keys = signIn()
-        afterFirstAnswer { startStream(at, keys) }
+        afterFirstAnswer {
+            startSession(at.timingPort, keys)
+            startStream(at)
+        }
     }
+
+    protected abstract suspend fun startStream(at: StreamStart)
+
+    /** Something the receiver said by itself, as a property list. */
+    protected open fun onEvent(message: ByteArray) = Unit
 
     private suspend fun signIn(): SessionKeyDeriver {
         val credentials = target.credentials
@@ -145,13 +149,13 @@ internal class AirPlay2Session(
         }
     }
 
-    private suspend fun startStream(at: StreamStart, keys: SessionKeyDeriver) {
+    private suspend fun startSession(timingPort: Int, keys: SessionKeyDeriver) {
         val session = setup(
             linkedMapOf<Any?, Any?>(
                 "deviceID" to DEVICE_ID,
                 "macAddress" to DEVICE_ID,
-                "sessionUUID" to UUID.randomUUID().toString().uppercase(),
-                "timingPort" to at.timingPort,
+                "sessionUUID" to sessionUuid,
+                "timingPort" to timingPort,
                 "timingProtocol" to "NTP",
                 "isMultiSelectAirPlay" to true,
                 "groupContainsGroupLeader" to false,
@@ -171,9 +175,63 @@ internal class AirPlay2Session(
         val (output, input) = keys.encryptionKeys(
             AirPlayAuth.EVENTS_SALT, AirPlayAuth.EVENTS_READ_INFO, AirPlayAuth.EVENTS_WRITE_INFO,
         )
-        events = connectEvents(EventChannel(target.host, eventPort, output, input, scope))
+        events = connectEvents(EventChannel(target.host, eventPort, output, input, scope, ::onEvent))
         request("RECORD").orFail("RECORD")
+    }
 
+    /** Some receivers answer SETUP a moment before the event port is open. */
+    private suspend fun connectEvents(channel: EventChannel): EventChannel {
+        repeat(4) {
+            try {
+                channel.connect()
+                return channel
+            } catch (e: ConnectException) {
+                Log.d { "event port not open yet: $e" }
+                delay(500)
+            }
+        }
+        channel.connect()
+        return channel
+    }
+
+    protected suspend fun setup(body: Map<Any?, Any?>, step: String): Map<*, *> {
+        val response = request(
+            "SETUP", body = BinaryPlist.write(body), contentType = AirPlayConnection.BPLIST_CONTENT_TYPE,
+        ).orFail("$step SETUP")
+        return BinaryPlist.read(response.body) as? Map<*, *> ?: throw IOException("$step SETUP gave no answer")
+    }
+
+    override suspend fun teardown() {
+        request(
+            "TEARDOWN", body = BinaryPlist.write(emptyMap<Any?, Any?>()),
+            contentType = AirPlayConnection.BPLIST_CONTENT_TYPE,
+        )
+    }
+
+    override fun close() {
+        events?.close()
+        super.close()
+    }
+
+    protected companion object {
+        const val DEVICE_ID = "AA:BB:CC:DD:EE:FF"
+    }
+}
+
+/**
+ * AirPlay 2 realtime audio, timed by NTP.
+ *
+ * AirPlay 2 can also be timed by PTP, but that needs UDP ports 319 and 320,
+ * which Android keeps from apps. HomePods and Apple TVs take NTP. Some other
+ * makes only take PTP and refuse this session at the first SETUP.
+ */
+internal class AirPlay2Session(
+    target: AirPlaySpeaker,
+    join: suspend () -> StreamStart,
+    scope: CoroutineScope,
+    deviceName: String,
+) : AirPlay2Base(target, join, scope, deviceName) {
+    override suspend fun startStream(at: StreamStart) {
         val stream = (setup(
             linkedMapOf(
                 "streams" to listOf(
@@ -199,48 +257,10 @@ internal class AirPlay2Session(
         audioPort = (stream["dataPort"] as? Long)?.toInt() ?: throw IOException("The speaker gave no audio port")
         controlPort = (stream["controlPort"] as? Long)?.toInt() ?: throw IOException("The speaker gave no control port")
     }
-
-    /** Some receivers answer SETUP a moment before the event port is open. */
-    private suspend fun connectEvents(channel: EventChannel): EventChannel {
-        repeat(4) {
-            try {
-                channel.connect()
-                return channel
-            } catch (e: ConnectException) {
-                Log.d { "event port not open yet: $e" }
-                delay(500)
-            }
-        }
-        channel.connect()
-        return channel
-    }
-
-    private suspend fun setup(body: Map<Any?, Any?>, step: String): Map<*, *> {
-        val response = request(
-            "SETUP", body = BinaryPlist.write(body), contentType = AirPlayConnection.BPLIST_CONTENT_TYPE,
-        ).orFail("$step SETUP")
-        return BinaryPlist.read(response.body) as? Map<*, *> ?: throw IOException("$step SETUP gave no answer")
-    }
-
-    override suspend fun teardown() {
-        request(
-            "TEARDOWN", body = BinaryPlist.write(emptyMap<Any?, Any?>()),
-            contentType = AirPlayConnection.BPLIST_CONTENT_TYPE,
-        )
-    }
-
-    override fun close() {
-        events?.close()
-        super.close()
-    }
-
-    private companion object {
-        const val DEVICE_ID = "AA:BB:CC:DD:EE:FF"
-    }
 }
 
 /** The original AirPlay, for receivers that predate AirPlay 2. */
-internal class ClassicSession(target: AirPlaySpeaker, join: () -> StreamStart) : AirPlaySession(target, join) {
+internal class ClassicSession(target: AirPlaySpeaker, join: suspend () -> StreamStart) : AirPlaySession(target, join) {
     override val encrypted = false
     private var session = "1"
 

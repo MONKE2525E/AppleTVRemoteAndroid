@@ -4,6 +4,7 @@ import dev.atvremote.protocol.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -164,7 +165,7 @@ class AirPlayConnection(private val host: String, private val port: Int) {
             }
 
             val read = input.read(chunk)
-            if (read < 0) throw IOException("connection closed while reading response")
+            if (read < 0) throw EOFException("connection closed while reading response")
             buffer += session.decrypt(chunk.copyOfRange(0, read))
         }
     }

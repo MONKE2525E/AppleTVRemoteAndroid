@@ -16,7 +16,7 @@ import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { Text } from '../ui/Text';
 import { setEditing } from './GroupPanel';
-import { homeTheaterSpeakers, useGroups, type SpeakerGroup } from './groups';
+import { homeTheaterSpeakers, mixOf, useGroups, type SpeakerGroup } from './groups';
 import { answerExplanation, needsCode, playGroup, playOn, retry, setOnPhone, setSpeakerVolume, setVolume, stop, usePhoneAudio, whyNot, type Notice, type PhoneAudioState, type SpeakerState } from './phoneAudio';
 import { SoundCode } from './SoundCode';
 import { SYSTEM_NAMES, speakersOf, type SpeakerSystem } from './receivers';
@@ -75,13 +75,14 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
           const selected = state?.id === group.id;
           const elsewhere = homeTheaterSpeakers(group, receivers);
           const noneLeft = elsewhere.length === group.speakers.length;
+          const playing = new Set(mixOf(group, receivers).speakers.map(speaker => speaker.id));
           return (
             <Row
               key={group.id}
               title={group.name}
               detail={noneLeft
                 ? `Plays through ${elsewhere[0].playsThrough}. Choose that instead`
-                : `${SYSTEM_NAMES[group.system]}: ${group.speakers.filter(({ id }) => !elsewhere.some(device => device.id === id)).map(speaker => speaker.name).join(', ')}`}
+                : `${SYSTEM_NAMES[group.system]}: ${group.speakers.filter(({ id }) => playing.has(id)).map(speaker => speaker.name).join(', ')}`}
               leading={<Icon name="speaker_group" color={selected ? 'onPrimaryContainer' : 'onSurface'} />}
               selected={selected}
               disabled={noneLeft || starting !== null}
@@ -116,7 +117,7 @@ export function PhoneAudioPanel({ onBack }: { onBack: () => void }) {
         </Section>
       ))}
       <Text variant="small" color="onSurfaceVariant" style={styles.note}>
-        Speakers play up to 2 seconds behind your phone. That's fine for music, but not for video.
+        Speakers play up to 2 seconds behind your phone, and an Apple TV about 5. That's fine for music, but not for video.
       </Text>
       <SoundCode device={pairing} onClose={() => setPairing(null)} onPaired={paired} />
       <Dialog
