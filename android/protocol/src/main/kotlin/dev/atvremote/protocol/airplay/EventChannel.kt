@@ -22,9 +22,12 @@ class EventChannel(
         while (true) {
             val end = indexOfHeaderEnd(buffer) ?: return
             val head = String(buffer, 0, end, Charsets.UTF_8)
-            buffer = buffer.copyOfRange(end + 4, buffer.size)
-
             val lines = head.split("\r\n").filter { it.isNotBlank() }
+            val length = lines.firstOrNull { it.startsWith("Content-Length:", true) }
+                ?.substringAfter(":")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            if (buffer.size < end + 4 + length) return
+            buffer = buffer.copyOfRange(end + 4 + length, buffer.size)
+
             val cseq = lines.firstOrNull { it.startsWith("CSeq:", true) }
                 ?.substringAfter(":")?.trim()
             Log.d { "event channel <= ${lines.firstOrNull()}" }

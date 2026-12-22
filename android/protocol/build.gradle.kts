@@ -18,3 +18,11 @@ tasks.test {
     useJUnitPlatform()
     testLogging { showStandardStreams = true }
 }
+
+// Everything the speaker sync rig needs to run outside Gradle. See tools/speaker-sync.
+tasks.register<Sync>("speakerRig") {
+    from(tasks.testClasses.map { sourceSets.test.get().output }) { into("classes") }
+    from(tasks.classes.map { sourceSets.main.get().output }) { into("classes") }
+    from(configurations.testRuntimeClasspath) { into("lib") }
+    into(layout.buildDirectory.dir("speaker-rig"))
+}
