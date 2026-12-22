@@ -105,6 +105,7 @@ export type RemoteButton =
   | 'BACK'
   | 'BACKSPACE'
   | 'SELECT'
+  | 'POWER'
   | 'HOME'
   | 'TV'
   | 'REWIND'

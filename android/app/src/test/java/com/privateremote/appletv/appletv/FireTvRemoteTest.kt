@@ -85,6 +85,34 @@ class FireTvRemoteTest {
         } finally { server.shutdown() }
     }
     @Test
+    fun `power wakes a TV that stopped listening, and toggles one that is listening`() = runBlocking {
+        val cert = HeldCertificate.Builder().commonName("Fire TV").build()
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val remote = MockWebServer()
+        remote.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+        repeat(3) { remote.enqueue(MockResponse().setBody("{}")) }
+        val dial = MockWebServer()
+        dial.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                remote.start(port)
+                return MockResponse().setResponseCode(201)
+            }
+        }
+        dial.start()
+        try {
+            FireTvRemote(AppleTvDevice("Fire TV", "127.0.0.1", port, "Fire TV", "firetv:test"), token = "test-token", dialPort = dial.port).run {
+                // Connecting activates it too, before anyone presses power.
+                verify()
+                repeat(2) { press("POWER") }
+            }
+            assertEquals(
+                listOf("GET /v1/FireTV/status HTTP/1.1", "POST /v1/FireTV?action=wakeup HTTP/1.1", "POST /v1/FireTV?action=power HTTP/1.1"),
+                List(3) { remote.takeRequest().requestLine },
+            )
+        } finally { remote.shutdown(); dial.shutdown() }
+    }
+
+    @Test
     fun `a refused connection activates the remote service before retrying`() {
         val dial = MockWebServer()
         dial.start()

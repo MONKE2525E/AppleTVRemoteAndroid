@@ -103,6 +103,11 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     setMuted(!muted);
   };
   const togglePower = () => {
+    // Fire TV doesn't say whether it's on, but it has a toggle.
+    if (fireTv) {
+      commands.pressButton('POWER');
+      return;
+    }
     if (asleep && device) commands.wake(device.id);
     else commands.sleep();
     setAsleep(!asleep);
@@ -132,7 +137,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       )}
       after={speaker ? (
         <RoundButton icon="settings" accessibilityLabel="Settings" onPress={() => openPanel('settings')} />
-      ) : fireTv ? null : (
+      ) : (
         <RoundButton icon="power_settings_new" accessibilityLabel="Power" disabled={!live} onPress={togglePower} style={live ? null : DIM} />
       )}
     />
