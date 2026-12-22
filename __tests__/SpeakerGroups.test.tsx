@@ -105,6 +105,18 @@ describe('the group editor', () => {
     expect(NativePhoneAudio.start).not.toHaveBeenCalled();
   });
 
+  test("won't take an Apple TV that only plays alone, and says why", async () => {
+    const tv = device({ id: 'tv', name: 'Lounge', address: '10.0.0.6', kind: 'apple_tv', airplayPort: 7000 });
+    const pod = device({ id: 'pod', name: 'Lounge left', address: '10.0.0.7', kind: 'homepod', playsThrough: 'Lounge' });
+    await open(null);
+    act(() => appleTVStore.setDiscovered([], [kitchen, tv, pod]));
+    await flush();
+    const row = control('Lounge, Only plays alone, because HomePods are its speakers');
+    expect(row.props.disabled).toBe(true);
+    expect(control('Lounge left, Plays through Lounge. Choose that instead').props.disabled).toBe(true);
+    expect(control('Kitchen, AirPlay speaker').props.disabled).toBeFalsy();
+  });
+
   test('keeps the volumes when a speaker is added', async () => {
     await saveGroup(group());
     await open(group());
