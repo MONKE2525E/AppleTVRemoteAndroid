@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { isAnalyticsEnabled, setAnalyticsEnabled, sendTestError, track } from '../analytics/analytics';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { clearAppCaches } from '../appletv/iconCache';
-import { isAirPlayTarget, kindLabel } from '../appletv/deviceKinds';
+import { deviceKind, isAirPlayTarget, kindLabel } from '../appletv/deviceKinds';
+import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { glassButton } from '../components/glassButton';
@@ -147,7 +148,7 @@ export function SettingsScreen() {
               />
               {connected && (
                 <>
-                  <Row title="Type" right={<Value>{kindLabel(connected)}</Value>} />
+                  <Row title="Type" right={<><DeviceIcon kind={deviceKind(connected)} size={18} /><Value>{kindLabel(connected)}</Value></>} />
                   {connected.model ? <Row title="Model" right={<Value>{connected.model}</Value>} /> : null}
                   <Row title="Address" right={<Value>{`${connected.address}:${connected.port}`}</Value>} />
                 </>

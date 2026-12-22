@@ -9,7 +9,7 @@ import dev.atvremote.protocol.companion.ProtocolException
 /** A failed network attempt with recovery advice, not proof that the VPN caused it. */
 internal class VpnConnectionFailure(cause: Exception) : Exception(
     "Could not reach the TV while a VPN is active. " +
-        "If you use Tailscale, exclude AppleTVRemote in its app-based split tunneling settings, then retry. " +
+        "If you use Tailscale, exclude TV Remote in its app-based split tunneling settings, then retry. " +
         "Tailscale can stay on for your other apps.", cause,
 )
 

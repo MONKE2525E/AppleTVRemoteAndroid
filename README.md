@@ -165,16 +165,20 @@ The vendored protocol code and notices are in `android/protocol/`.
 
 ## Error tracking
 
-Release builds initialize PostHog for uncaught JavaScript errors, unhandled
-rejections, native crashes, and handled remote-command failures. Native command
-reports contain the operation and error category, without raw native messages.
-App version, build and package metadata let PostHog match uploaded source maps.
-**Settings > Share crash reports** disables reporting. **Test crash reporting**
-sends a nonfatal test error and waits for the upload. Development builds do not
-report until that explicit test is used.
+Analytics and crash reports are one opt-in, off by default. Onboarding asks new
+installs, and an updated install is asked once. Someone who turned crash reports
+off in an older version is not asked. Until a person opts in, the PostHog SDK is
+not loaded, no ID exists and nothing is sent. Turning it off in **Settings >
+Privacy** stops sending and deletes the ID and any queued events.
 
-For native crash autocapture, enable **Enable exception autocapture** in the
-PostHog project's error tracking settings. For readable JavaScript stacks, set
+Events carry a random ID, app version, Android major version and a short list of
+allowed properties. `src/analytics/sanitize.ts` builds each event from an
+allowlist, and `scrub.ts` removes addresses, hostnames, serials and device names
+from error text and stack data. `settings/CrashCapture.kt` stores a Kotlin or
+Java crash and JavaScript sends it, scrubbed, on the next launch. Native (NDK)
+crashes and ANRs are not captured. Development builds send only the test report.
+
+For readable JavaScript stacks, set
 the GitHub Actions repository variable `POSTHOG_CLI_PROJECT_ID` and secret
 `POSTHOG_CLI_API_KEY`. Use a project-restricted key with error tracking write.
 The Metro serializer inserts a chunk ID into the bundle and source map. The
