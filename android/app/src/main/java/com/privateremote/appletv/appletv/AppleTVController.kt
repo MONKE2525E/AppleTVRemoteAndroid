@@ -746,7 +746,10 @@ class AppleTVController(
 
     suspend fun forgetDevice(deviceId: String) {
         val key = deviceFor(deviceId)?.credentialKey ?: deviceId
-        if (currentDevice?.credentialKey == key) disconnect()
+        // A failed or reconnecting device has no session, but its retries must stop too.
+        val state = connectionState
+        val shown = (state as? ConnectionState.Failed)?.device ?: (state as? ConnectionState.Connecting)?.device
+        if (listOfNotNull(currentDevice, shown, store.loadLastDevice()).any { it.credentialKey == key }) disconnect()
         store.forgetDevice(key)
         republishPairing(key)
     }

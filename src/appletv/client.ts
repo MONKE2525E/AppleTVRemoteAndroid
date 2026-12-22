@@ -19,9 +19,6 @@ import type {
 // structurally (addListener/removeListeners) but isn't declared as one.
 const emitter = new NativeEventEmitter(NativeAppleTV as never);
 
-// Not in the codegen spec on this branch yet; native adds it alongside this UI.
-const cancellable = NativeAppleTV as typeof NativeAppleTV & { cancelConnect(): Promise<void> };
-
 /** Bumped by cancelConnect so a cancelled attempt's rejection is dropped, not shown. */
 let attempt = 0;
 let cancelPending = false;
@@ -71,11 +68,20 @@ if (!DEV_FAKE_UI) {
   });
 }
 
+/** Outcomes the user already sees on screen; not worth an error report. */
+const EXPECTED = new Set([
+  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED',
+]);
+
+function reportCommandError(operation: string, error: unknown) {
+  if (!EXPECTED.has((error as { code?: string } | null)?.code ?? '')) captureCommandError(operation, error);
+}
+
 /** Swallow native rejections so a missing TV / unbound service never redboxes the remote UI. */
 function soft(promise: Promise<unknown>, operation = 'remote'): Promise<void> {
   return promise.then(
     () => undefined,
-    error => { captureCommandError(operation, error); },
+    error => { reportCommandError(operation, error); },
   );
 }
 
@@ -127,10 +133,10 @@ export const appleTV = {
     if (DEV_FAKE_UI) return;
     cancelPending = true;
     try {
-      await cancellable.cancelConnect();
+      await NativeAppleTV.cancelConnect();
     } catch (error) {
-      captureCommandError('cancelConnect', error);
-      await NativeAppleTV.disconnect().catch(fallback => captureCommandError('disconnect', fallback));
+      reportCommandError('cancelConnect', error);
+      await NativeAppleTV.disconnect().catch(fallback => reportCommandError('disconnect', fallback));
     } finally {
       if (mine === attempt) cancelPending = false;
     }
@@ -143,7 +149,7 @@ export const appleTV = {
     return NativeAppleTV.disconnect().then(
       () => undefined,
       error => {
-        captureCommandError('disconnect', error);
+        reportCommandError('disconnect', error);
         throw error;
       },
     );
@@ -199,7 +205,7 @@ export const appleTV = {
     return NativeAppleTV.loadApps().then(
       () => true,
       error => {
-        captureCommandError('loadApps', error);
+        reportCommandError('loadApps', error);
         return false;
       },
     );
