@@ -11,6 +11,7 @@ import dev.atvremote.protocol.discovery.COMPANION_SERVICE_TYPE
 import dev.atvremote.protocol.discovery.DeviceDiscovery
 import dev.atvremote.protocol.discovery.deviceFromService
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.discovery.isCastSpeaker
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -47,8 +48,17 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
 
     /** Reports each device as it resolves, rather than only at the end. */
     suspend fun scan(timeoutMs: Long, onResolved: (AppleTvDevice) -> Unit): List<AppleTvDevice> =
+        scanUntil(timeoutMs, null, onResolved)
+
+    /** Like [scan], but returns as soon as a device satisfies [stopWhen]. */
+    suspend fun scanUntil(
+        timeoutMs: Long,
+        stopWhen: ((AppleTvDevice) -> Boolean)? = null,
+        onResolved: (AppleTvDevice) -> Unit,
+    ): List<AppleTvDevice> =
         withContext(Dispatchers.IO) { scanMutex.withLock { coroutineScope {
             val found = Channel<NsdServiceInfo>(Channel.UNLIMITED)
+            val matched = CompletableDeferred<Unit>()
             val seen = HashSet<String>()
             val devices = LinkedHashMap<String, AppleTvDevice>()
             val multicast = wifi.createMulticastLock("atv-companion-nsd").apply {
@@ -85,6 +95,8 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
                         }?.also { device ->
                             devices["${info.serviceType}:${device.credentialKey}"] = device
                             Log.i(TAG, "NSD resolved ${device.name} ${device.address}:${device.port}")
+                            // Wait for the Companion record: only it has the control port.
+                            if (stopWhen?.invoke(device) == true && !info.serviceType.contains("_airplay")) matched.complete(Unit)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -105,9 +117,9 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
                         Log.w(TAG, "NSD start failed type=$type", e)
                     }
                 }
-                delay(timeoutMs)
+                withTimeoutOrNull(timeoutMs) { matched.await() }
                 found.close()
-                resolver.join()
+                if (stopWhen == null) resolver.join() else if (!matched.isCompleted) withTimeoutOrNull(500) { resolver.join() }
             } finally {
                 found.close()
                 resolver.cancel()
@@ -199,10 +211,12 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
         return info.host?.hostAddress
     }
 
-    private fun parseService(info: NsdServiceInfo, host: String): AppleTvDevice =
-        if (fireTv) AppleTvDevice(info.serviceName, host, info.port, model = "Fire TV", identifier = "firetv:mdns:${info.serviceName}")
-        else deviceFromService(info.serviceName, host, info.port, info.serviceType,
-            info.attributes.mapValues { it.value.toString(Charsets.UTF_8) })
+    private fun parseService(info: NsdServiceInfo, host: String): AppleTvDevice? {
+        if (fireTv) return AppleTvDevice(info.serviceName, host, info.port, model = "Fire TV", identifier = "firetv:mdns:${info.serviceName}")
+        // Some TXT records have a key without a value.
+        val txt = info.attributes.mapValues { it.value?.toString(Charsets.UTF_8).orEmpty() }
+        return if (isCastSpeaker(info.serviceType, txt)) null else deviceFromService(info.serviceName, host, info.port, info.serviceType, txt)
+    }
 
     companion object {
         private const val TAG = "AtvDiscovery"

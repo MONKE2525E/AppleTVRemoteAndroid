@@ -8,5 +8,6 @@ export const glassButton: ViewStyle = {
   borderWidth: 1,
   borderColor: COLORS.glassButtonBorder,
   borderTopColor: COLORS.glassButtonRim,
+  borderLeftColor: COLORS.glassButtonRim,
   overflow: 'hidden',
 };

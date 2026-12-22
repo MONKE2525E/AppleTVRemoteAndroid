@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { appleTV } from '../appletv/client';
 import { COLORS } from '../animations/constants';
+import { plainMessage } from '../appletv/deviceKinds';
 
 export function PlaybackPairing({ deviceId, deviceName, prominent = false }: { deviceId: string; deviceName: string; prominent?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -17,7 +18,7 @@ export function PlaybackPairing({ deviceId, deviceName, prominent = false }: { d
       await appleTV.startAirPlayPairing(deviceId);
       setStarted(true);
     } catch (e) {
-      setError((e as Error).message || 'Could not start playback pairing.');
+      setError(plainMessage(e, 'Could not start playback pairing.'));
     } finally {
       setBusy(false);
     }
@@ -37,7 +38,7 @@ export function PlaybackPairing({ deviceId, deviceName, prominent = false }: { d
     } catch (e) {
       setStarted(false);
       setPin('');
-      setError((e as Error).message || 'Pairing failed. Check the code and try again.');
+      setError(plainMessage(e, 'Pairing failed. Check the code and try again.'));
     } finally {
       setBusy(false);
     }
@@ -52,7 +53,7 @@ export function PlaybackPairing({ deviceId, deviceName, prominent = false }: { d
         <View style={styles.overlay}>
           <View style={styles.dialog}>
             <Text style={styles.title}>Playback controls for {deviceName}</Text>
-            <Text style={styles.text}>Enter the AirPlay code shown on your TV. This lets the remote read playback status and content details.</Text>
+            <Text style={styles.text}>Enter the AirPlay code shown on your TV.</Text>
             {started && <TextInput value={pin} onChangeText={setPin} keyboardType="number-pad" maxLength={4}
               autoFocus accessibilityLabel="AirPlay pairing code" style={styles.input} />}
             {error && <Text style={styles.error}>{error}</Text>}

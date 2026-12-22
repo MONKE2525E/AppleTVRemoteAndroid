@@ -7,7 +7,7 @@ import { GEOMETRY } from '../adaptive/geometry';
 import { COLORS, TOUCH_HIGHLIGHT_TIMING } from '../animations/constants';
 import { appleTV } from '../appletv/client';
 import type { RemoteButton } from '../appletv/types';
-import { CaptionsIcon, InfoIcon, SkipIcon } from './icons/Icons';
+import { SkipIcon } from './icons/Icons';
 
 interface TouchSurfaceProps {
   width: number;
@@ -70,8 +70,9 @@ export function TouchSurface({
     (slot: number) => {
       if (slot === 0) onSkipBack();
       else if (slot === 3) onSkipForward();
+      else handleSelect();
     },
-    [onSkipBack, onSkipForward],
+    [handleSelect, onSkipBack, onSkipForward],
   );
 
   const tap = Gesture.Tap()
@@ -154,9 +155,9 @@ export function TouchSurface({
           style={[styles.iconRow, iconRowStyle, { height: iconBandHeight, paddingBottom: bottomInset }]}
         >
           <SkipIcon size={iconSize} direction="back" transport={transportKeys} />
-          {/* Info and Captions send no command from the pad, so they read as secondary to the live skip keys. */}
-          {transportKeys ? <View /> : <InfoIcon size={iconSize} color={COLORS.iconSecondary} />}
-          {transportKeys ? <View /> : <CaptionsIcon size={iconSize} color={COLORS.iconSecondary} />}
+          {/* Spacers keep each skip key in its outer quarter, where taps look for it. */}
+          <View style={{ width: iconSize }} />
+          <View style={{ width: iconSize }} />
           <SkipIcon size={iconSize} direction="forward" transport={transportKeys} />
         </Animated.View>
       </View>

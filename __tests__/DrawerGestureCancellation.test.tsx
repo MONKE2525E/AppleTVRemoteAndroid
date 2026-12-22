@@ -145,7 +145,7 @@ test('remote controls and selector controls follow the visible overlay state', a
   });
   const topBar = () => renderer.root.findByType(TopBar);
   const selectorScrim = () => containerFor(renderer.root.findByProps({ accessibilityLabel: 'Close device list' }));
-  const selectorList = () => containerFor(renderer.root.findAllByProps({ accessibilityLabel: 'Add Apple TV' })[0]);
+  const selectorList = () => containerFor(renderer.root.findAllByProps({ accessibilityLabel: 'Add device' })[0]);
   expectHidden(selectorScrim(), true);
   expectHidden(selectorList(), true);
   await ReactTestRenderer.act(() => topBar().props.onToggleSelector());

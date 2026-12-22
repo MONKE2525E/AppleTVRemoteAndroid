@@ -2,19 +2,22 @@ import { StyleSheet, Text } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { COLORS } from '../animations/constants';
 import { GEOMETRY } from '../adaptive/geometry';
-import { ChevronIcon, TVIcon } from './icons/Icons';
+import { kindLabel } from '../appletv/deviceKinds';
+import type { AppleTVDeviceInfo } from '../appletv/types';
+import { DeviceIcon } from './icons/DeviceIcons';
+import { ChevronIcon } from './icons/Icons';
 import { glassButton } from './glassButton';
 import { PressableScale } from './PressableScale';
 
 interface DeviceSelectorPillProps {
-  label: string;
+  device: AppleTVDeviceInfo;
   progress: SharedValue<number>;
   scale: number;
   onPress: () => void;
 }
 
 /** Presentational only -- the open/close choreography's spring lives in RemoteScreen.tsx and is shared across every piece that moves. */
-export function DeviceSelectorPill({ label, progress, scale, onPress }: DeviceSelectorPillProps) {
+export function DeviceSelectorPill({ device, progress, scale, onPress }: DeviceSelectorPillProps) {
   const chevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${interpolate(progress.value, [0, 1], [0, 90])}deg` }],
   }));
@@ -25,7 +28,7 @@ export function DeviceSelectorPill({ label, progress, scale, onPress }: DeviceSe
     <PressableScale
       onPress={onPress}
       haptic="selection"
-      accessibilityLabel={`Apple TV: ${label}. Double tap to change device.`}
+      accessibilityLabel={`${kindLabel(device)}: ${device.name}. Double tap to change device.`}
       style={[
         styles.pill,
         {
@@ -36,9 +39,9 @@ export function DeviceSelectorPill({ label, progress, scale, onPress }: DeviceSe
         },
       ]}
     >
-      <TVIcon size={16 * scale} color={COLORS.icon} />
+      <DeviceIcon device={device} size={16 * scale} color={COLORS.icon} />
       <Text numberOfLines={1} style={[styles.label, { fontSize: 15 * scale, marginHorizontal: 7 * scale }]}>
-        {label}
+        {device.name}
       </Text>
       <Animated.View style={chevronStyle}>
         <ChevronIcon size={GEOMETRY.chevronSize * scale} />

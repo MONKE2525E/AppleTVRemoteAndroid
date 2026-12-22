@@ -2,6 +2,7 @@ package com.privateremote.appletv.appletv
 
 import android.content.Context
 import dev.atvremote.protocol.discovery.AppleTvDevice
+import dev.atvremote.protocol.discovery.DeviceKind
 import dev.atvremote.protocol.hap.Credentials
 
 /**
@@ -48,6 +49,14 @@ class CredentialStore(context: Context) {
             ?.let(AppleTvSecureStore::decrypt)
             ?.let { runCatching { Credentials.parse(it) }.getOrNull() }
 
+    /** Presence only, so listing devices does not decrypt anything. */
+    fun hasCredentials(device: AppleTvDevice): Boolean = when {
+        device.isRoku -> true
+        device.isFireTv -> prefs.contains("firetv:${device.credentialKey}")
+        device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY -> isAirPlayPaired(device.credentialKey)
+        else -> prefs.contains(companionKey(device.credentialKey))
+    }
+
     fun isAirPlayPaired(deviceKey: String): Boolean = prefs.contains(airplayKey(deviceKey))
 
     fun forgetAirPlay(deviceKey: String) {
@@ -78,9 +87,16 @@ class CredentialStore(context: Context) {
         }
 
     fun forgetDevice(deviceKey: String) {
-        prefs.edit().remove("firetv:$deviceKey").apply()
+        prefs.edit().remove("firetv:$deviceKey").remove("routed:$deviceKey").apply()
         forgetCompanion(deviceKey)
         forgetAirPlay(deviceKey)
+    }
+
+    /** Devices reached through a router, for which the same-subnet check does not apply. */
+    fun isRouted(deviceKey: String): Boolean = prefs.getBoolean("routed:$deviceKey", false)
+
+    fun setRouted(deviceKey: String, routed: Boolean) {
+        prefs.edit().putBoolean("routed:$deviceKey", routed).apply()
     }
 
     // ------------------------------------------------- last-device identity
@@ -97,6 +113,7 @@ class CredentialStore(context: Context) {
             .putString(LAST_KIND, device.kind.wireValue)
             .putString(LAST_OUTPUT_UID, device.outputUid)
             .putInt(LAST_AIRPLAY_PORT, device.airplayPort)
+            .putBoolean(LAST_HAS_SCREEN, device.hasScreen)
             .apply()
     }
 
@@ -111,10 +128,14 @@ class CredentialStore(context: Context) {
             port = port,
             model = prefs.getString(LAST_MODEL, null),
             identifier = prefs.getString(LAST_IDENTIFIER, null),
-            kind = dev.atvremote.protocol.discovery.DeviceKind.entries.firstOrNull { it.wireValue == prefs.getString(LAST_KIND, null) }
+            // Releases before "fire_tv" saved Fire TV records as another kind.
+            kind = dev.atvremote.protocol.discovery.DeviceKind.entries.firstOrNull {
+                it.wireValue == prefs.getString(LAST_KIND, null) && prefs.getString(LAST_IDENTIFIER, null)?.startsWith("firetv:") != true
+            }
                 ?: dev.atvremote.protocol.discovery.classifyDevice(prefs.getString(LAST_MODEL, null), prefs.getString(LAST_IDENTIFIER, null)),
             outputUid = prefs.getString(LAST_OUTPUT_UID, null),
             airplayPort = prefs.getInt(LAST_AIRPLAY_PORT, 7000),
+            hasScreen = prefs.getBoolean(LAST_HAS_SCREEN, false),
         )
     }
 
@@ -122,7 +143,7 @@ class CredentialStore(context: Context) {
         prefs.edit()
             .remove(LAST_ID).remove(LAST_NAME).remove(LAST_ADDRESS)
             .remove(LAST_PORT).remove(LAST_MODEL).remove(LAST_IDENTIFIER)
-            .remove(LAST_KIND).remove(LAST_OUTPUT_UID).remove(LAST_AIRPLAY_PORT)
+            .remove(LAST_KIND).remove(LAST_OUTPUT_UID).remove(LAST_AIRPLAY_PORT).remove(LAST_HAS_SCREEN)
             .apply()
     }
 
@@ -132,6 +153,7 @@ class CredentialStore(context: Context) {
     private companion object {
         const val LAST_KIND = "last_device_kind"
         const val LAST_OUTPUT_UID = "last_output_uid"
+        const val LAST_HAS_SCREEN = "last_has_screen"
         const val LAST_AIRPLAY_PORT = "last_airplay_port"
         const val LAST_ID = "last_device_id"
         const val LAST_NAME = "last_device_name"

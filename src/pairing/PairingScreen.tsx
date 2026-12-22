@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS } from '../animations/constants';
 import { PressableScale } from '../components/PressableScale';
-import { TVIcon } from '../components/icons/Icons';
-import { isAirPlayTarget, isControllable } from '../appletv/deviceKinds';
+import { DeviceIcon } from '../components/icons/DeviceIcons';
+import {
+  deviceNoun,
+  errorCode,
+  failureMessage,
+  isRokuControlCode,
+  plainMessage,
+} from '../appletv/deviceKinds';
 import { glassButton } from '../components/glassButton';
-import { OtherDevices } from '../components/OtherDevices';
-import { requestDiscoveryPermission } from '../appletv/permissions';
+import { connectOrPair, DevicePicker } from '../components/DevicePicker';
+import { NearbyPermissionCard } from '../components/NearbyPermissionCard';
+import { RokuControlGuide } from '../components/RokuControlGuide';
 import { openSettings } from '../settings/SettingsScreen';
 import { useAppleTV } from '../appletv/useAppleTV';
 import type { AppleTVDeviceInfo, ConnectionState } from '../appletv/types';
@@ -27,91 +34,153 @@ type Stage =
  * pairing succeeds, so this screen just needs to get a PIN entered.
  */
 export function PairingScreen({ devices, connection }: PairingScreenProps) {
-  const { commands } = useAppleTV();
+  const { devices: paired, commands } = useAppleTV();
   const [stage, setStage] = useState<Stage>({ kind: 'browsing' });
   const [pin, setPin] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [browseError, setBrowseError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // A connect() that rejected from the picker without publishing a failed state.
+  const [rejected, setRejected] = useState<{ device: AppleTVDeviceInfo; code?: string; error: unknown } | null>(null);
   // Lets the user leave a failed reconnect to pick another TV without forgetting this one.
   const [browseInstead, setBrowseInstead] = useState(false);
   const failedDeviceId = connection.state === 'failed' ? connection.device?.id ?? null : null;
+  const mounted = useRef(true);
 
   useEffect(() => {
     setBrowseInstead(false);
+    setActionError(null);
+    setRejected(null);
   }, [connection.state, failedDeviceId]);
 
-  const appleTvs = useMemo(() => devices.filter(isControllable), [devices]);
-  const otherDevices = useMemo(() => devices.filter(d => !isControllable(d)), [devices]);
-
   useEffect(() => {
-    let cancelled = false;
-    void requestDiscoveryPermission().finally(() => {
-      if (!cancelled) commands.startDiscovery();
-    });
+    mounted.current = true;
+    commands.startDiscovery();
     return () => {
-      cancelled = true;
+      mounted.current = false;
       commands.stopDiscovery();
     };
   }, [commands]);
 
+  const restartDiscovery = useCallback(() => {
+    commands.stopDiscovery();
+    commands.startDiscovery();
+  }, [commands]);
+
+  const cancelConnecting = useCallback(() => {
+    setStage({ kind: 'browsing' });
+    setPin('');
+    setBusyId(null);
+    setRejected(null);
+    void commands.cancelConnect();
+    commands.startDiscovery();
+  }, [commands]);
+
+  const connecting = connection.state === 'connecting';
+  useEffect(() => {
+    if (!connecting) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      cancelConnecting();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [connecting, cancelConnecting]);
+
+  const retryConnect = async (device: AppleTVDeviceInfo) => {
+    setBusyId(device.id);
+    setActionError(null);
+    try {
+      await commands.connect(device.id);
+      setRejected(null);
+    } catch (e) {
+      setActionError(failureMessage(errorCode(e), device, e));
+      setRejected(current => (current ? { device, code: errorCode(e), error: e } : null));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const pick = async (device: AppleTVDeviceInfo) => {
+    setRejected(null);
+    setBusyId(device.id);
+    try {
+      const next = await connectOrPair(commands, device, paired.some(d => d.id === device.id), () => mounted.current);
+      if (next === 'pin') setStage({ kind: 'pin', device, submitting: false, error: null, pairingReady: true });
+    } catch (e) {
+      setRejected({ device, code: errorCode(e), error: e });
+      commands.startDiscovery();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   if (connection.state === 'connecting') {
+    const { device } = connection;
+    const noun = deviceNoun(device);
     return (
       <View style={styles.container}>
+        <DeviceIcon device={device} size={48} />
+        <Text style={styles.title}>Connecting to {device.name}…</Text>
         <ActivityIndicator color={COLORS.icon} />
-        <Text style={styles.status}>Connecting to {connection.device.name}…</Text>
+        <PressableScale accessibilityLabel="Cancel" style={styles.secondaryButton} onPress={cancelConnecting}>
+          <Text style={styles.secondaryButtonLabel}>Cancel</Text>
+        </PressableScale>
+        <PressableScale accessibilityLabel={`Switch ${noun}`} style={styles.secondaryButton} onPress={cancelConnecting}>
+          <Text style={styles.secondaryButtonLabel}>Switch {noun}</Text>
+        </PressableScale>
       </View>
     );
   }
 
-  if (connection.state === 'failed' && !browseInstead) {
-    const { device, reason, stalePairing, canWake } = connection;
+  // The PIN step wins over a failed state so a speaker's fallback pairing is reachable.
+  const failed = connection.state === 'failed' ? connection : null;
+  const wrongNetwork = failed?.code === 'WRONG_NETWORK';
+
+  if (stage.kind !== 'pin' && failed && !wrongNetwork && !browseInstead) {
+    const { device, reason, canWake, code } = failed;
+    const stalePairing = failed.stalePairing || code === 'STALE_PAIRING';
+    const noun = deviceNoun(device);
+    const rokuCode = isRokuControlCode(code) ? code : null;
+    const canRetry = canWake || code === 'UNREACHABLE' || code === 'VPN' || code === 'OTHER';
+    const message = actionError ?? failureMessage(stalePairing ? 'STALE_PAIRING' : code, device, reason);
     return (
-      <View style={styles.container}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+        {device && <DeviceIcon device={device} size={48} />}
         <Text style={styles.title}>Couldn't connect{device ? ` to ${device.name}` : ''}</Text>
-        {!stalePairing && (
-          <Text style={styles.hint}>Make sure the TV is on and your phone is on the same Wi-Fi network.</Text>
+        {rokuCode && device ? (
+          <RokuControlGuide code={rokuCode} busy={busyId === device.id} onRetry={() => void retryConnect(device)} />
+        ) : (
+          <Text style={styles.status}>{message}</Text>
         )}
-        <Text style={styles.status}>{reason}</Text>
-        {browseError ? <Text style={styles.error}>{browseError}</Text> : null}
-        {canWake && device && (
+        {!rokuCode && canRetry && device && (
           <PressableScale
+            accessibilityLabel="Retry"
             disabled={busyId != null}
             style={styles.primaryButton}
-            onPress={async () => {
-              setBusyId(device.id);
-              setBrowseError(null);
-              try {
-                await commands.connect(device.id);
-              } catch (e) {
-                setBrowseError((e as Error).message ?? 'Could not reconnect to this TV.');
-              } finally {
-                setBusyId(null);
-              }
-            }}
+            onPress={() => retryConnect(device)}
           >
             <Text style={styles.primaryButtonLabel}>{busyId === device.id ? 'Retrying…' : 'Retry'}</Text>
           </PressableScale>
         )}
         <PressableScale
           disabled={busyId != null}
-          accessibilityLabel="Choose another TV"
+          accessibilityLabel={`Switch ${noun}`}
           style={styles.secondaryButton}
           onPress={async () => {
             setBusyId('__browse_action__');
-            setBrowseError(null);
+            setActionError(null);
             try {
               await commands.disconnect();
               setBrowseInstead(true);
               commands.startDiscovery();
             } catch (e) {
-              setBrowseError((e as Error).message ?? 'Could not stop reconnecting to this TV.');
+              setActionError(plainMessage(e, `Could not stop reconnecting to this ${noun}.`));
             } finally {
               setBusyId(null);
             }
           }}
         >
           <Text style={styles.secondaryButtonLabel}>
-            {busyId === '__browse_action__' ? 'Stopping reconnect…' : 'Choose another TV'}
+            {busyId === '__browse_action__' ? 'Stopping…' : `Switch ${noun}`}
           </Text>
         </PressableScale>
         {device && (
@@ -125,7 +194,7 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
                 await commands.forgetDevice(device.id);
                 commands.startDiscovery();
               } catch (e) {
-                setBrowseError((e as Error).message ?? 'Could not forget this TV.');
+                setActionError(plainMessage(e, `Could not forget this ${noun}.`));
               } finally {
                 setBusyId(null);
               }
@@ -136,7 +205,7 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
             </Text>
           </PressableScale>
         )}
-      </View>
+      </ScrollView>
     );
   }
 
@@ -147,10 +216,11 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
       try {
         await commands.submitPin(device.id, pin);
         setPin('');
+        setStage({ kind: 'browsing' });
       } catch (e) {
         setPin('');
         setStage({ kind: 'pin', device, submitting: false, pairingReady: false,
-          error: (e as Error).message ?? 'Pairing failed. Try again.' });
+          error: plainMessage(e, 'Pairing failed. Try again.') });
       }
     };
     const retry = async () => {
@@ -161,19 +231,20 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
         setStage({ kind: 'pin', device, submitting: false, pairingReady: true, error: null });
       } catch (e) {
         setStage({ kind: 'pin', device, submitting: false, pairingReady: false,
-          error: (e as Error).message ?? 'Could not start pairing. Try again.' });
+          error: plainMessage(e, 'Could not start pairing. Try again.') });
       }
     };
     return (
-      <View style={styles.container}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <DeviceIcon device={device} size={48} />
         <Text style={styles.title}>{pairingReady ? `Enter the code shown on ${device.name}` : `Pair again with ${device.name}`}</Text>
         {pairingReady ? (
           <>
             <Text style={styles.status}>
-              A 4-digit code should appear on the TV. If it doesn’t, press a button on the TV remote and try pairing again.
+              No code? Press a button on the {deviceNoun(device)}'s own remote, then try again.
             </Text>
             <TextInput
-              accessibilityLabel="TV pairing code"
+              accessibilityLabel={`${deviceNoun(device)} pairing code`}
               value={pin}
               onChangeText={setPin}
               keyboardType="number-pad"
@@ -207,80 +278,58 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
         >
           <Text style={styles.secondaryButtonLabel}>Cancel</Text>
         </PressableScale>
-      </View>
+      </ScrollView>
     );
   }
 
+  const rokuRejected = !failed && rejected && isRokuControlCode(rejected.code) ? rejected : null;
+  const notice = wrongNetwork
+    ? failureMessage('WRONG_NETWORK', failed.device)
+    : !failed && rejected && !rokuRejected
+      ? failureMessage(rejected.code, rejected.device, rejected.error)
+      : null;
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>{Platform.OS === 'android' ? 'Apple TVs, Fire TVs and Roku TVs on your network' : 'Apple TVs and Roku TVs on your network'}</Text>
-      <Pressable accessibilityRole="button" onPress={openSettings} style={styles.secondaryButton}><Text style={styles.secondaryButtonLabel}>Settings</Text></Pressable>
-      {connection.state === 'failed' && connection.device ? (
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Choose a device</Text>
+      {notice ? <Text accessibilityLiveRegion="polite" style={styles.error}>{notice}</Text> : null}
+      {rokuRejected && isRokuControlCode(rokuRejected.code) ? (
+        <RokuControlGuide
+          code={rokuRejected.code}
+          busy={busyId === rokuRejected.device.id}
+          onRetry={() => void retryConnect(rokuRejected.device)}
+        />
+      ) : null}
+      <NearbyPermissionCard onGranted={restartDiscovery} />
+      {devices.length === 0 && (
+        <View style={styles.searching}>
+          <ActivityIndicator color={COLORS.icon} />
+          <Text style={styles.status}>Searching…</Text>
+        </View>
+      )}
+      <DevicePicker devices={devices} busyId={busyId} onPick={pick} labelFor={d => `Pair with ${d.name}`} />
+      {failed?.device && !wrongNetwork ? (
         <Pressable
           accessibilityRole="button"
           disabled={busyId != null}
           onPress={() => setBrowseInstead(false)}
           style={styles.secondaryButton}
         >
-          <Text style={styles.secondaryButtonLabel}>{`Back to ${connection.device.name}`}</Text>
+          <Text style={styles.secondaryButtonLabel}>{`Back to ${failed.device.name}`}</Text>
         </Pressable>
       ) : null}
-      {appleTvs.length === 0 && (
-        <View style={styles.searching}>
-          <ActivityIndicator color={COLORS.icon} />
-          <Text style={styles.status}>Searching…</Text>
-        </View>
-      )}
-      {browseError ? <Text style={styles.error}>{browseError}</Text> : null}
-      {appleTvs.map(device => (
-        <Pressable
-          key={device.id}
-          accessibilityLabel={`Pair with ${device.name}`}
-          style={styles.deviceRow}
-          disabled={busyId != null}
-          onPress={async () => {
-            setBrowseError(null);
-            setBusyId(device.id);
-            try {
-              if (device.model?.startsWith("Roku ")) {
-                await commands.connect(device.id);
-                return;
-              }
-              if (isAirPlayTarget(device)) {
-                // HomePods usually accept a PIN-less (transient) AirPlay connection; fall back to PIN pairing.
-                try {
-                  await commands.connect(device.id);
-                  return;
-                } catch {
-                  // Fall through to PIN pairing below.
-                }
-              }
-              await commands.startPairing(device.id);
-              setStage({ kind: 'pin', device, submitting: false, error: null, pairingReady: true });
-            } catch (e) {
-              setBrowseError((e as Error).message ?? 'Could not start pairing. Is the TV awake?');
-              commands.startDiscovery();
-            } finally {
-              setBusyId(null);
-            }
-          }}
-        >
-          <TVIcon size={22} />
-          <View>
-            <Text style={styles.deviceLabel}>{device.name}</Text>
-            {device.model ? <Text style={styles.status}>{device.model}</Text> : null}
-            {busyId === device.id ? <ActivityIndicator color={COLORS.icon} style={{ marginTop: 6 }} /> : null}
-          </View>
-        </Pressable>
-      ))}
-      <OtherDevices devices={otherDevices} />
-    </View>
+      <Pressable accessibilityRole="button" onPress={openSettings} style={styles.secondaryButton}><Text style={styles.secondaryButtonLabel}>Settings</Text></Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scroll: {
     flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  container: {
+    flexGrow: 1,
     backgroundColor: COLORS.background,
     alignItems: 'center',
     justifyContent: 'center',
@@ -298,35 +347,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
   },
-  hint: {
-    color: COLORS.icon,
-    fontSize: 15,
-    textAlign: 'center',
-  },
   destructiveLabel: {
     color: '#FF453A',
   },
   error: {
     color: '#FF453A',
     fontSize: 13,
+    textAlign: 'center',
   },
   searching: {
     alignItems: 'center',
     gap: 8,
-  },
-  deviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 16,
-    backgroundColor: COLORS.controlFill,
-    width: '100%',
-  },
-  deviceLabel: {
-    color: COLORS.icon,
-    fontSize: 16,
   },
   pinInput: {
     color: COLORS.icon,

@@ -36,9 +36,10 @@ import {
   DRAWER_FLICK_VELOCITY,
   DRAWER_SPRING,
 } from '../animations/constants';
-import { isRokuDevice, lookupAppleArtwork, rokuIconUri } from '../appletv/appIcons';
+import { lookupAppleArtwork, rokuIconUri } from '../appletv/appIcons';
 import { systemAppIcon } from '../appletv/systemAppIcons';
 import { appleTV } from '../appletv/client';
+import { deviceKind } from '../appletv/deviceKinds';
 import type { AppInfo, AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { PressableScale } from './PressableScale';
@@ -73,7 +74,7 @@ export function AppDrawer({ open, active, progress, sheetHeight, width, radius, 
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [attempt, setAttempt] = useState(0);
   const [artwork, setArtwork] = useState<Record<string, string>>({});
-  const roku = isRokuDevice(device);
+  const roku = deviceKind(device) === 'roku';
   const aspect = roku ? ROKU_TILE_ASPECT : TILE_ASPECT;
 
   useEffect(() => {

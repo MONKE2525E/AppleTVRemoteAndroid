@@ -1,25 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import NativeAppSettings from '../specs/NativeAppSettings';
 
-/** Runtime grant required for NSD on Android 13+ (targetSdk 36). */
-export async function requestDiscoveryPermission(): Promise<boolean> {
-  if (Platform.OS !== 'android') return true;
-  if (typeof Platform.Version === 'number' && Platform.Version < 33) return true;
-  try {
-    const result = await PermissionsAndroid.request(
-      'android.permission.NEARBY_WIFI_DEVICES' as (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS],
-      {
-        title: 'Find Apple TVs',
-        message: 'Nearby Wi-Fi access is used to discover Apple TVs on your network.',
-        buttonPositive: 'OK',
-      },
-    );
-    return result === PermissionsAndroid.RESULTS.GRANTED;
-  } catch {
-    return false;
-  }
-}
-
 export type PermissionId = 'nearby' | 'notifications' | 'liveUpdates' | 'install';
 export type PermissionStatus = 'granted' | 'denied' | 'notRequired';
 
@@ -28,8 +9,8 @@ type AndroidPermission = (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof Pe
 const RUNTIME: Record<'nearby' | 'notifications', { permission: AndroidPermission; title: string; message: string }> = {
   nearby: {
     permission: 'android.permission.NEARBY_WIFI_DEVICES' as AndroidPermission,
-    title: 'Find Apple TVs',
-    message: 'Nearby Wi-Fi access is used to discover Apple TVs on your network.',
+    title: 'Find TVs',
+    message: 'Nearby Wi-Fi access is used to find TVs and speakers on your network.',
   },
   notifications: {
     permission: 'android.permission.POST_NOTIFICATIONS' as AndroidPermission,

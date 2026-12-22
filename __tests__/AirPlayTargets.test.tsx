@@ -1,10 +1,12 @@
+import { displayKind, kindLabel } from '../src/appletv/deviceKinds';
+import { deviceSections } from '../src/components/DevicePicker';
 import Renderer, { act } from 'react-test-renderer';
 import { deviceKind, isAirPlayTarget, isControllable, transferErrorMessage } from '../src/appletv/deviceKinds';
 import { loadCachedApps, saveCachedApps } from '../src/appletv/iconCache';
 import { appleTV } from '../src/appletv/client';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
-import { OtherDevices } from '../src/components/OtherDevices';
+import { DevicePicker } from '../src/components/DevicePicker';
 import { TransferSheet } from '../src/components/TransferSheet';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 
@@ -32,12 +34,13 @@ test('transfer failures map to readable messages', () => {
   expect(transferErrorMessage({ code: 'TRANSFER_UNSUPPORTED' })).toMatch(/isn't available yet/);
   expect(transferErrorMessage({ code: 'UNKNOWN_TARGET' })).toMatch(/isn't available anymore/);
   expect(transferErrorMessage({ code: 'ROUTING_TIMEOUT' })).toMatch(/didn't confirm/);
-  expect(transferErrorMessage(new Error('boom'))).toBe('boom');
+  expect(transferErrorMessage(new Error('The speaker is busy.'))).toBe('The speaker is busy.');
+  expect(transferErrorMessage(new Error('connect ECONNREFUSED 10.0.0.2'))).toBe('Could not move playback. Try again.');
 });
 
 test('display-only devices are listed and marked as not supported', async () => {
   let tree!: Renderer.ReactTestRenderer;
-  await act(async () => { tree = Renderer.create(<OtherDevices devices={[homepod]} />); });
+  await act(async () => { tree = Renderer.create(<DevicePicker devices={[homepod]} onPick={jest.fn()} />); });
   const json = JSON.stringify(tree.toJSON());
   expect(json).toContain('Kitchen HomePod');
   expect(json).toContain('Not supported yet');
@@ -134,4 +137,22 @@ describe('App Store artwork cache', () => {
     await lookupAppleArtwork(['com.hulu.Hulu']);
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
   });
+});
+
+test('a TV with AirPlay built in is listed with the TVs, not the speakers', () => {
+  const base = { address: '', port: 7000, model: null, identifier: null, kind: 'airplay' as const };
+  const tv = { ...base, id: 'a', name: 'Den', hasScreen: true };
+  const speaker = { ...base, id: 'b', name: 'Shelf', hasScreen: false };
+  expect(deviceSections([speaker, tv])).toEqual([
+    { title: 'TVs', devices: [tv] },
+    { title: 'Speakers', devices: [speaker] },
+  ]);
+  expect([kindLabel(tv), kindLabel(speaker)]).toEqual(['AirPlay TV', 'AirPlay speaker']);
+});
+
+test('HomePod size comes from the model, and an unknown one counts as a mini', () => {
+  const kind = (model: string | null) =>
+    displayKind({ id: 'h', name: 'H', address: '', port: 1, identifier: null, kind: 'homepod', model });
+  expect(['AudioAccessory1,1', 'AudioAccessory6,1', 'AudioAccessory5,1', null].map(kind))
+    .toEqual(['homepod', 'homepod', 'homepod_mini', 'homepod_mini']);
 });

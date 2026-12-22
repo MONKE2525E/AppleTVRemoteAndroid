@@ -28,4 +28,28 @@ class DeviceDiscoveryTest {
         assertTrue(AppleTvDevice("Roku", "3", 8060, identifier = "roku:123").controllable)
         assertEquals(DeviceKind.ROKU, classifyDevice(null, "roku:123"))
     }
+
+    @Test fun tellsAirPlayTvsFromSpeakers() {
+        fun receiver(features: String) = deviceFromService("X", "1", 7000, "_airplay._tcp", mapOf("deviceid" to "a", "features" to features))
+        assertTrue(receiver("0x7F8AD0,0x38BCB46").hasScreen)
+        assertFalse(receiver("0x445F8A00,0x1C340").hasScreen)
+        assertFalse(receiver("garbage").hasScreen)
+        val homePod = deviceFromService("X", "1", 7000, "_airplay._tcp", mapOf("model" to "AudioAccessory5,1", "features" to "0x4A7FCA00,0x3C356BD0"))
+        assertFalse(homePod.hasScreen)
+    }
+
+    @Test fun listsATvOnceWhenItAlsoHasAirPlay() {
+        val roku = AppleTvDevice("Roku", "1.1.1.1", 8060, identifier = "roku:1")
+        val sameTv = AppleTvDevice("Roku", "1.1.1.1", 7000, identifier = "a", kind = DeviceKind.AIRPLAY, hasScreen = true)
+        val speaker = AppleTvDevice("Speaker", "1.1.1.2", 7000, identifier = "b", kind = DeviceKind.AIRPLAY)
+        assertEquals(listOf(speaker, roku), withoutAirPlayDuplicates(listOf(sameTv, speaker, roku)))
+    }
+
+    @Test fun skipsCastSpeakersAndUsesTheFriendlyName() {
+        val cast = "_googlecast._tcp."
+        assertTrue(isCastSpeaker(cast, mapOf("ca" to "199172")))
+        assertFalse(isCastSpeaker(cast, mapOf("ca" to "465413")))
+        assertFalse(isCastSpeaker(cast, emptyMap()))
+        assertEquals("Den TV", deviceFromService("Chromecast-0123abcd", "1", 8009, cast, mapOf("id" to "a", "fn" to "Den TV")).name)
+    }
 }

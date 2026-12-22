@@ -11,7 +11,7 @@ import dev.atvremote.protocol.mrp.NowPlaying
 
 /** Kotlin domain types -> RN bridge payloads. Mirrors src/appletv/types.ts. */
 
-fun AppleTvDevice.toWritableMap(): WritableMap = Arguments.createMap().apply {
+fun AppleTvDevice.toWritableMap(paired: Boolean): WritableMap = Arguments.createMap().apply {
     putString("id", credentialKey)
     putString("name", name)
     putString("address", address)
@@ -19,32 +19,35 @@ fun AppleTvDevice.toWritableMap(): WritableMap = Arguments.createMap().apply {
     putString("model", model)
     putString("identifier", identifier)
     putString("kind", kind.wireValue)
+    putBoolean("hasScreen", hasScreen)
     putBoolean("controllable", controllable)
+    putBoolean("paired", paired)
 }
 
-fun List<AppleTvDevice>.devicesToWritableArray(): WritableArray = Arguments.createArray().apply {
-    this@devicesToWritableArray.forEach { pushMap(it.toWritableMap()) }
+fun List<AppleTvDevice>.devicesToWritableArray(paired: (AppleTvDevice) -> Boolean): WritableArray = Arguments.createArray().apply {
+    this@devicesToWritableArray.forEach { pushMap(it.toWritableMap(paired(it))) }
 }
 
-fun ConnectionState.toWritableMap(): WritableMap = Arguments.createMap().apply {
+fun ConnectionState.toWritableMap(paired: (AppleTvDevice) -> Boolean): WritableMap = Arguments.createMap().apply {
     when (this@toWritableMap) {
         is ConnectionState.Disconnected -> putString("state", "disconnected")
         is ConnectionState.Connecting -> {
             putString("state", "connecting")
-            putMap("device", device.toWritableMap())
+            putMap("device", device.toWritableMap(paired(device)))
         }
         is ConnectionState.Connected -> {
             putString("state", "connected")
-            putMap("device", device.toWritableMap())
+            putMap("device", device.toWritableMap(paired(device)))
             putBoolean("airplayPaired", airplayPaired)
             putString("rokuSession", rokuSession)
         }
         is ConnectionState.Failed -> {
             putString("state", "failed")
-            device?.let { putMap("device", it.toWritableMap()) }
+            device?.let { putMap("device", it.toWritableMap(paired(it))) }
             putString("reason", reason)
             putBoolean("stalePairing", stalePairing)
             putBoolean("canWake", canWake)
+            putString("code", code)
         }
     }
 }

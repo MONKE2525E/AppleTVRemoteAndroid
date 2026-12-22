@@ -8,7 +8,7 @@ import { COLORS, DRAWER_CLOSE_SPRING, SELECTOR_SPRING } from '../animations/cons
 import { useAppleTV } from '../appletv/useAppleTV';
 import { useAppIconCache } from '../appletv/useAppIconCache';
 import type { AppleTVDeviceInfo } from '../appletv/types';
-import { isAirPlayTarget } from '../appletv/deviceKinds';
+import { deviceKind, isAirPlayTarget } from '../appletv/deviceKinds';
 import { PressableScale } from '../components/PressableScale';
 import { TopBar } from '../components/TopBar';
 import { ButtonPad } from '../components/ButtonPad';
@@ -60,6 +60,12 @@ export function RemoteScreen() {
     setDrawerOpen(false);
     setDrawerPulling(false);
     drawerProgress.value = 0;
+    // These belong to the connected view; don't reopen them on the next connection.
+    if (connection.state !== 'connected') {
+      setAddVisible(false);
+      setTransferVisible(false);
+      setDevicePendingDelete(null);
+    }
   }, [connection.state, drawerProgress]);
 
   const settleDrawer = (open: boolean) => {
@@ -87,8 +93,7 @@ export function RemoteScreen() {
   // so the drawer opens with everything already drawn.
   useAppIconCache(connection.state === 'connected' ? connection.device : null, apps);
 
-  const connectedKind =
-    connection.state === 'connected' ? (connection.device.model?.startsWith('Roku ') ? 'roku' : 'apple_tv') : null;
+  const connectedKind = connection.state === 'connected' ? deviceKind(connection.device) : null;
   useEffect(() => {
     if (connectedKind) track('device_connected', { kind: connectedKind });
   }, [connectedKind]);
@@ -108,14 +113,15 @@ export function RemoteScreen() {
   }
 
   const deviceLabel = connection.device.name;
+  const kind = deviceKind(connection.device);
   const touchSurfaceWidth = Math.max(0, contentRect.width - GEOMETRY.touchSurfaceSideMargin * scale * 2);
-  const isRoku = connection.device.identifier?.startsWith('roku:') === true;
-  const isFireTv = connection.device.identifier?.startsWith('firetv:') === true;
+  const isRoku = kind === 'roku';
+  const isFireTv = kind === 'fire_tv';
   const hasNowPlaying = (
     (playback != null && playback.playbackState !== 'unknown' && playback.playbackState !== 'stopped') ||
     capabilities?.skipForward === true ||
     capabilities?.skipBackward === true);
-  // HomePods and AirPlay receivers have no Companion link, so seek, info and captions would silently fail.
+  // HomePods and AirPlay receivers have no Companion link, so seeking would silently fail.
   const showContextualIcons = hasNowPlaying && !isAirPlayTarget(connection.device);
   const transportFooterHeight =
     (GEOMETRY.gapSurfaceToTransport + GEOMETRY.transportBigSize + GEOMETRY.bottomMargin) * scale;
@@ -162,8 +168,8 @@ export function RemoteScreen() {
 
         <TopBar
           devices={devices}
-          connectedDeviceId={connection.device.id}
-          label={deviceLabel}
+          connectedDevice={connection.device}
+          listMaxHeight={Math.max(0, contentRect.height - (GEOMETRY.topBarControlSize + 8 + GEOMETRY.bottomMargin) * scale)}
           muted={muted}
           showDeviceControls={!isFireTv}
           selectorOpen={selectorOpen}
@@ -172,7 +178,8 @@ export function RemoteScreen() {
           onToggleSelector={() => setSelectorOpen(open => !open)}
           onSelectDevice={deviceId => {
             setSelectorOpen(false);
-            if (deviceId !== connection.device.id) commands.connect(deviceId);
+            // A failure is published as the connection state, which shows the failed screen.
+            if (deviceId !== connection.device.id) commands.connect(deviceId).catch(() => {});
           }}
           onFindDevices={() => {
             setSelectorOpen(false);

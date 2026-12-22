@@ -19,6 +19,21 @@ import type {
 // structurally (addListener/removeListeners) but isn't declared as one.
 const emitter = new NativeEventEmitter(NativeAppleTV as never);
 
+/** Bumped by cancelConnect so a cancelled attempt's rejection is dropped, not shown. */
+let attempt = 0;
+let cancelPending = false;
+
+function cancellableAttempt(run: () => Promise<unknown>): Promise<void> {
+  cancelPending = false;
+  const mine = attempt;
+  return run().then(
+    () => undefined,
+    error => {
+      if (mine === attempt) throw error;
+    },
+  );
+}
+
 // TEMP DEV-ONLY: native AppleTVService events must not clobber the painted
 // fake connected/playback state used for emulator UI work.
 if (!DEV_FAKE_UI) {
@@ -30,7 +45,10 @@ if (!DEV_FAKE_UI) {
     appleTVStore.setDiscovered((payload as { devices: AppleTVDeviceInfo[] }).devices);
   });
   emitter.addListener('connectionChanged', (payload: Object) => {
-    appleTVStore.setConnection(payload as ConnectionState);
+    const connection = payload as ConnectionState;
+    // Events queued before a cancel reached native must not bring the attempt back.
+    if (cancelPending && connection.state !== 'disconnected') return;
+    appleTVStore.setConnection(connection);
   });
   emitter.addListener('playbackChanged', (payload: Object | null) => {
     appleTVStore.setPlayback(payload as PlaybackInfo | null);
@@ -50,11 +68,20 @@ if (!DEV_FAKE_UI) {
   });
 }
 
+/** Outcomes the user already sees on screen; not worth an error report. */
+const EXPECTED = new Set([
+  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED',
+]);
+
+function reportCommandError(operation: string, error: unknown) {
+  if (!EXPECTED.has((error as { code?: string } | null)?.code ?? '')) captureCommandError(operation, error);
+}
+
 /** Swallow native rejections so a missing TV / unbound service never redboxes the remote UI. */
 function soft(promise: Promise<unknown>, operation = 'remote'): Promise<void> {
   return promise.then(
     () => undefined,
-    error => { captureCommandError(operation, error); },
+    error => { reportCommandError(operation, error); },
   );
 }
 
@@ -79,7 +106,7 @@ export const appleTV = {
         ? Promise.resolve()
         : Promise.reject(new Error('Enter the 4-digit code'));
     }
-    return NativeAppleTV.submitPin(deviceId, pin).then(() => undefined);
+    return cancellableAttempt(() => NativeAppleTV.submitPin(deviceId, pin));
   },
   cancelPairing: (deviceId: string) => {
     if (DEV_FAKE_UI) return;
@@ -97,7 +124,22 @@ export const appleTV = {
       }
       return Promise.resolve();
     }
-    return NativeAppleTV.connect(deviceId).then(() => undefined);
+    return cancellableAttempt(() => NativeAppleTV.connect(deviceId));
+  },
+  /** Stops the current connection attempt at once. Pairings are kept. */
+  cancelConnect: async (): Promise<void> => {
+    const mine = ++attempt;
+    appleTVStore.setConnection({ state: 'disconnected' });
+    if (DEV_FAKE_UI) return;
+    cancelPending = true;
+    try {
+      await NativeAppleTV.cancelConnect();
+    } catch (error) {
+      reportCommandError('cancelConnect', error);
+      await NativeAppleTV.disconnect().catch(fallback => reportCommandError('disconnect', fallback));
+    } finally {
+      if (mine === attempt) cancelPending = false;
+    }
   },
   disconnect: () => {
     if (DEV_FAKE_UI) {
@@ -107,7 +149,7 @@ export const appleTV = {
     return NativeAppleTV.disconnect().then(
       () => undefined,
       error => {
-        captureCommandError('disconnect', error);
+        reportCommandError('disconnect', error);
         throw error;
       },
     );
@@ -163,7 +205,7 @@ export const appleTV = {
     return NativeAppleTV.loadApps().then(
       () => true,
       error => {
-        captureCommandError('loadApps', error);
+        reportCommandError('loadApps', error);
         return false;
       },
     );

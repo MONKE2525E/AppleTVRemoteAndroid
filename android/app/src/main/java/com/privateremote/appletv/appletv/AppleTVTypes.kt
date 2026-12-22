@@ -15,6 +15,7 @@ sealed class ConnectionState {
         val reason: String,
         val stalePairing: Boolean,
         val canWake: Boolean,
+        val code: String,
     ) : ConnectionState()
 }
 

@@ -1,9 +1,10 @@
 import { X } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,12 +12,19 @@ import {
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { COLORS } from '../animations/constants';
-import { requestDiscoveryPermission } from '../appletv/permissions';
 import { useAppleTV } from '../appletv/useAppleTV';
 import type { AppleTVDeviceInfo } from '../appletv/types';
-import { isAirPlayTarget, isControllable } from '../appletv/deviceKinds';
-import { OtherDevices } from './OtherDevices';
-import { TVIcon } from './icons/Icons';
+import {
+  deviceNoun,
+  errorCode,
+  failureMessage,
+  isRokuControlCode,
+  plainMessage,
+} from '../appletv/deviceKinds';
+import { connectOrPair, DevicePicker } from './DevicePicker';
+import { DeviceIcon } from './icons/DeviceIcons';
+import { NearbyPermissionCard } from './NearbyPermissionCard';
+import { RokuControlGuide } from './RokuControlGuide';
 import { PressableScale } from './PressableScale';
 
 interface AddAppleTvModalProps {
@@ -35,8 +43,16 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
   const [pin, setPin] = useState('');
 
   const pairedIds = useMemo(() => new Set(devices.map(d => d.id)), [devices]);
-  const found = discovered.filter(d => !pairedIds.has(d.id) && isControllable(d));
-  const otherDevices = discovered.filter(d => !pairedIds.has(d.id) && !isControllable(d));
+  const found = discovered.filter(d => !pairedIds.has(d.id));
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const restartDiscovery = useCallback(() => {
+    commands.stopDiscovery();
+    commands.startDiscovery();
+  }, [commands]);
 
   useEffect(() => {
     if (!visible) {
@@ -47,9 +63,7 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
     }
 
     let cancelled = false;
-    void requestDiscoveryPermission().finally(() => {
-      if (!cancelled) commands.startDiscovery();
-    });
+    commands.startDiscovery();
     const timer = setTimeout(() => {
       if (!cancelled) setStage(current => (current.kind === 'searching' ? { kind: 'list' } : current));
     }, 2500);
@@ -74,33 +88,24 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
     onClose();
   };
 
-  const [listError, setListError] = useState<string | null>(null);
+  const [rejected, setRejected] = useState<{ device: AppleTVDeviceInfo; code?: string; error: unknown } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const pickDevice = async (device: AppleTVDeviceInfo) => {
-    setListError(null);
+    setRejected(null);
+    setBusyId(device.id);
     try {
-      if (device.model?.startsWith("Roku ")) {
-        await commands.connect(device.id);
-        commands.stopDiscovery();
+      const next = await connectOrPair(commands, device, false, () => mounted.current);
+      if (next === 'connected') {
         onClose();
         return;
       }
-      if (isAirPlayTarget(device)) {
-        // HomePods usually accept a PIN-less (transient) AirPlay connection; fall back to PIN pairing.
-        try {
-          await commands.connect(device.id);
-          commands.stopDiscovery();
-          onClose();
-          return;
-        } catch {
-          // Fall through to PIN pairing below.
-        }
-      }
-      await commands.startPairing(device.id);
       setPin('');
       setStage({ kind: 'pin', device, submitting: false, error: null, pairingReady: true });
     } catch (e) {
-      setListError((e as Error).message || 'Could not start pairing. Is the TV awake?');
+      setRejected({ device, code: errorCode(e), error: e });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -112,12 +117,11 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
       await commands.submitPin(device.id, pin);
       // Native connection events retain the actual playback-pairing status.
       setPin('');
-      commands.stopDiscovery();
       onClose();
     } catch (e) {
       setPin('');
       setStage({ kind: 'pin', device, submitting: false, pairingReady: false,
-        error: (e as Error).message || 'Pairing failed. Try again.' });
+        error: plainMessage(e, 'Pairing failed. Try again.') });
     }
   };
 
@@ -131,7 +135,7 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
       setStage({ kind: 'pin', device, submitting: false, pairingReady: true, error: null });
     } catch (e) {
       setStage({ kind: 'pin', device, submitting: false, pairingReady: false,
-        error: (e as Error).message || 'Could not start pairing. Try again.' });
+        error: plainMessage(e, 'Could not start pairing. Try again.') });
     }
   };
 
@@ -148,53 +152,49 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
           >
             <X size={22} color={COLORS.icon} strokeWidth={2.4} />
           </Pressable>
-          <Text style={styles.headerTitle}>Add TV</Text>
+          <Text style={styles.headerTitle}>Add device</Text>
           <View style={styles.headerSpacer} />
         </View>
 
         {stage.kind === 'searching' && (
           <View style={styles.center}>
+            <NearbyPermissionCard onGranted={restartDiscovery} />
             <ActivityIndicator color={COLORS.icon} />
-            <Text style={styles.status}>Searching for TVs…</Text>
-            <Text style={styles.hint}>Make sure this phone is on the same Wi-Fi as the TV.</Text>
+            <Text style={styles.status}>Searching…</Text>
+            <Text style={styles.hint}>Use the same Wi-Fi as your TV.</Text>
           </View>
         )}
 
         {stage.kind === 'list' && (
-          <View style={styles.body}>
-            <Text style={styles.section}>TVs and speakers on your network</Text>
-            {listError ? <Text style={styles.error}>{listError}</Text> : null}
+          <ScrollView style={styles.flex} contentContainerStyle={styles.body}>
+            <NearbyPermissionCard onGranted={restartDiscovery} />
+            {rejected && isRokuControlCode(rejected.code) ? (
+              <RokuControlGuide
+                code={rejected.code}
+                busy={busyId === rejected.device.id}
+                onRetry={() => void pickDevice(rejected.device)}
+              />
+            ) : rejected ? (
+              <Text style={styles.error}>{failureMessage(rejected.code, rejected.device, rejected.error)}</Text>
+            ) : null}
             {found.length === 0 && (
-              <Text style={styles.status}>No new TVs found. Check your Wi-Fi and try again.</Text>
+              <Text style={styles.status}>No new devices found. Check your Wi-Fi.</Text>
             )}
-            {found.map(device => (
-              <PressableScale
-                key={device.id}
-                style={styles.deviceRow}
-                onPress={() => pickDevice(device)}
-                accessibilityLabel={device.name}
-              >
-                <TVIcon size={22} />
-                <View style={styles.deviceCopy}>
-                  <Text style={styles.deviceName}>{device.name}</Text>
-                  <Text style={styles.deviceMeta}>{device.address}</Text>
-                </View>
-              </PressableScale>
-            ))}
-            <OtherDevices devices={otherDevices} />
-          </View>
+            <DevicePicker devices={found} busyId={busyId} onPick={pickDevice} />
+          </ScrollView>
         )}
 
         {stage.kind === 'pin' && (
           <View style={styles.center}>
+            <DeviceIcon device={stage.device} size={48} />
             <Text style={styles.title}>
               {stage.pairingReady ? `Enter the code on ${stage.device.name}` : `Pair again with ${stage.device.name}`}
             </Text>
             {stage.pairingReady ? (
               <>
-                <Text style={styles.hint}>A 4-digit code is shown on the TV.</Text>
+                <Text style={styles.hint}>A 4-digit code is shown on the {deviceNoun(stage.device)}.</Text>
                 <TextInput
-                  accessibilityLabel="TV pairing code"
+                  accessibilityLabel={`${deviceNoun(stage.device)} pairing code`}
                   value={pin}
                   onChangeText={setPin}
                   keyboardType="number-pad"
@@ -269,14 +269,13 @@ const styles = StyleSheet.create({
   headerSpacer: {
     width: 44,
   },
+  flex: {
+    flex: 1,
+  },
   body: {
     paddingHorizontal: 20,
+    paddingBottom: 40,
     gap: 10,
-  },
-  section: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    marginBottom: 6,
   },
   center: {
     flex: 1,
@@ -301,27 +300,6 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 13,
     textAlign: 'center',
-  },
-  deviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: COLORS.controlFill,
-  },
-  deviceCopy: {
-    flex: 1,
-  },
-  deviceName: {
-    color: COLORS.icon,
-    fontSize: 16,
-  },
-  deviceMeta: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
   },
   pinInput: {
     color: COLORS.icon,

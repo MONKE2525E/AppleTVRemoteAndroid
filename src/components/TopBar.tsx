@@ -1,16 +1,19 @@
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { GEOMETRY } from '../adaptive/geometry';
 import type { AppleTVDeviceInfo } from '../appletv/types';
+import { COLORS } from '../animations/constants';
 import { CircleIconButton } from './CircleIconButton';
-import { AddTvRow, CloseSelectorButton, DeviceRow } from './DeviceRow';
+import { deviceSections } from './DevicePicker';
+import { AddDeviceRow, CloseSelectorButton, DeviceRow } from './DeviceRow';
 import { DeviceSelectorPill } from './DeviceSelectorPill';
 import { MuteIcon, PowerIcon } from './icons/Icons';
 
 interface TopBarProps {
   devices: AppleTVDeviceInfo[];
-  connectedDeviceId: string | null;
-  label: string;
+  connectedDevice: AppleTVDeviceInfo;
+  /** Room below the row for the device list before it has to scroll. */
+  listMaxHeight?: number;
   muted: boolean;
   selectorOpen: boolean;
   progress: SharedValue<number>;
@@ -33,8 +36,8 @@ interface TopBarProps {
  */
 export function TopBar({
   devices,
-  connectedDeviceId,
-  label,
+  connectedDevice,
+  listMaxHeight,
   muted,
   selectorOpen,
   progress,
@@ -85,7 +88,7 @@ export function TopBar({
           </CircleIconButton> : <View style={{ width: rowSize, height: rowSize }} />}
         </Animated.View>
 
-        <DeviceSelectorPill label={label} progress={progress} scale={scale} onPress={onToggleSelector} />
+        <DeviceSelectorPill device={connectedDevice} progress={progress} scale={scale} onPress={onToggleSelector} />
 
         <Animated.View
           style={[sideButtonStyle, styles.side]}
@@ -112,24 +115,32 @@ export function TopBar({
         importantForAccessibility={selectorOpen ? 'auto' : 'no-hide-descendants'}
         accessibilityElementsHidden={!selectorOpen}
       >
-        {devices.map(device => (
-          <View
-            key={device.id}
-            style={[styles.deviceLine, { height: GEOMETRY.deviceRowHeight * scale }]}
-          >
-            <DeviceRow
-              device={device}
-              selected={device.id === connectedDeviceId}
-              scale={scale}
-              onPress={() => onSelectDevice(device.id)}
-            />
-            <CloseSelectorButton
-              scale={scale}
-              onPress={() => onRequestDeleteDevice(device.id)}
-            />
-          </View>
-        ))}
-        <AddTvRow scale={scale} onPress={onFindDevices} />
+        <ScrollView style={{ maxHeight: listMaxHeight }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+          {deviceSections(devices).map(section => (
+            <View key={section.title}>
+              <Text accessibilityRole="header" style={[styles.section, { fontSize: 12 * scale }]}>{section.title}</Text>
+              {section.devices.map(device => (
+                <View
+                  key={device.id}
+                  style={[styles.deviceLine, { height: GEOMETRY.deviceRowHeight * scale }]}
+                >
+                  <DeviceRow
+                    device={device}
+                    selected={device.id === connectedDevice.id}
+                    scale={scale}
+                    onPress={() => onSelectDevice(device.id)}
+                  />
+                  <CloseSelectorButton
+                    name={device.name}
+                    scale={scale}
+                    onPress={() => onRequestDeleteDevice(device.id)}
+                  />
+                </View>
+              ))}
+            </View>
+          ))}
+          <AddDeviceRow scale={scale} onPress={onFindDevices} />
+        </ScrollView>
       </Animated.View>
     </View>
   );
@@ -154,6 +165,13 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 21,
     elevation: 21,
+  },
+  section: {
+    color: COLORS.textSecondary,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginTop: 6,
   },
   deviceLine: {
     flexDirection: 'row',

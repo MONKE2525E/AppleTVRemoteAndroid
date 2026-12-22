@@ -1,6 +1,11 @@
 name: Publish release
 on:
   workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes (leave empty to generate them)
+        required: false
+        type: string
 permissions:
   contents: write
 concurrency:
@@ -54,19 +59,31 @@ jobs:
       - name: Test and build signed APK
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest :protocol:test :app:assembleRelease --no-daemon --max-workers=2
+      - name: Test release manifests
+        run: node --test scripts/test-release-manifest.cjs
       - name: Generate release assets
         id: version
-        run: echo "tag=$(node scripts/release-manifest.cjs)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(node scripts/release-manifest.cjs)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Publish APK and update manifest
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "This version already has a release. Increase VERSION_CODE and VERSION_NAME."
             exit 1
           fi
-          gh release create "$RELEASE_TAG" dist/TVRemote.apk dist/update.json dist/SHA256SUMS --target "$GITHUB_SHA" --title "TV Remote $RELEASE_TAG" --generate-notes --latest
+          if [ -n "$RELEASE_NOTES" ]; then
+            notes=(--notes "$RELEASE_NOTES")
+          else
+            notes=(--generate-notes)
+          fi
+          gh release create "$RELEASE_TAG" dist/TVRemote.apk dist/update.json dist/update-v2.json dist/SHA256SUMS --target "$GITHUB_SHA" --title "TV Remote $RELEASE_TAG" "${notes[@]}" --latest
       - name: Remove signing key
         if: always()
         run: rm -f "$ANDROID_RELEASE_KEYSTORE"

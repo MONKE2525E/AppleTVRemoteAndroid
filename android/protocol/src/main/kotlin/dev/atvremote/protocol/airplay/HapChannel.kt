@@ -37,8 +37,8 @@ abstract class HapChannel(
     suspend fun connect(timeoutMs: Int = 5000) = withContext(Dispatchers.IO) {
         val s = Socket()
         s.tcpNoDelay = true
-        s.connect(InetSocketAddress(host, port), timeoutMs)
         socket = s
+        s.connect(InetSocketAddress(host, port), timeoutMs)
         readerJob = scope.launch(Dispatchers.IO) { readLoop() }
     }
 

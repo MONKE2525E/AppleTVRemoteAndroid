@@ -1,13 +1,14 @@
 import { Check, X } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { COLORS } from '../animations/constants';
-import { requestDiscoveryPermission } from '../appletv/permissions';
-import { isControllable, kindIcon, kindLabel, transferErrorMessage } from '../appletv/deviceKinds';
+import { isControllable, kindLabel, transferErrorMessage } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { glassButton } from './glassButton';
+import { DeviceIcon } from './icons/DeviceIcons';
+import { NearbyPermissionCard } from './NearbyPermissionCard';
 import { PressableScale } from './PressableScale';
 
 interface TransferSheetProps {
@@ -44,15 +45,14 @@ export function TransferSheet({ visible, onClose }: TransferSheetProps) {
       setError(null);
       return undefined;
     }
-    let cancelled = false;
-    void requestDiscoveryPermission().finally(() => {
-      if (!cancelled) commands.startDiscovery();
-    });
-    return () => {
-      cancelled = true;
-      commands.stopDiscovery();
-    };
+    commands.startDiscovery();
+    return () => commands.stopDiscovery();
   }, [visible, commands]);
+
+  const restartDiscovery = useCallback(() => {
+    commands.stopDiscovery();
+    commands.startDiscovery();
+  }, [commands]);
 
   const transfer = async (device: AppleTVDeviceInfo) => {
     setError(null);
@@ -87,6 +87,7 @@ export function TransferSheet({ visible, onClose }: TransferSheetProps) {
           </View>
 
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+            {visible && <NearbyPermissionCard onGranted={restartDiscovery} />}
             {targets.length === 0 && (
               <View style={styles.empty}>
                 <ActivityIndicator color={COLORS.icon} />
@@ -94,7 +95,6 @@ export function TransferSheet({ visible, onClose }: TransferSheetProps) {
               </View>
             )}
             {targets.map(device => {
-              const Icon = kindIcon(device);
               const supported = isControllable(device);
               return (
                 <PressableScale
@@ -107,7 +107,7 @@ export function TransferSheet({ visible, onClose }: TransferSheetProps) {
                   style={styles.row}
                 >
                   <View style={styles.rowIcon}>
-                    <Icon size={22} color={COLORS.icon} strokeWidth={1.8} />
+                    <DeviceIcon device={device} size={22} color={COLORS.icon} />
                   </View>
                   <View style={styles.flex}>
                     <Text numberOfLines={1} style={styles.name}>{device.name}</Text>

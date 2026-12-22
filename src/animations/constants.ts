@@ -18,9 +18,10 @@ export const COLORS = {
   scrim: '#000000',
   // Frosted glass is for buttons only; surfaces stay flat black / dark gray.
   // On a black app there is nothing behind a button to blur, so the glass comes
-  // from a low fill, a top-lit gradient, a thin rim, and a brighter top edge.
+  // from a low fill, a gradient from the top left corner to the bottom right
+  // one at any width, a thin rim, and brighter top and left edges.
   glassButtonFill: 'rgba(255,255,255,0.10)',
-  glassButtonGradient: 'linear-gradient(180deg, rgba(255,255,255,0.15), rgba(255,255,255,0.02))',
+  glassButtonGradient: 'linear-gradient(to bottom right, rgba(255,255,255,0.15), rgba(255,255,255,0.02))',
   glassButtonBorder: 'rgba(255,255,255,0.13)',
   glassButtonRim: 'rgba(255,255,255,0.36)',
   cardFill: '#1C1C1E',
