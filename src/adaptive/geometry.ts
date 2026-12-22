@@ -1,57 +1,59 @@
+import type { FoldState } from './types';
+
+export interface Rect { x: number; y: number; width: number; height: number }
+export interface Insets { left: number; top: number; right: number; bottom: number }
+
 /**
- * Reference frame the static geometry below was measured against (iPhone
- * 13/14/15-class screen, 390x844 logical points -- matches the 1170x2532 @3x
- * reference screenshots). Every component multiplies these by
- * AdaptiveLayout.scale rather than using hardcoded phone pixels, so the same
- * proportions hold when folded (near 1:1 against this reference) and when
- * centered/constrained inside a capped width when unfolded.
- *
- * Values are a best-effort reconstruction of the resting-state screenshots;
- * they are intentionally centralized here so they can be tuned against a
- * real device without touching component code.
+ * single: a phone. One area; other screens open over the remote.
+ * book: unfolded, or any wide screen. The remote fills one half and other screens the other.
+ * table: half open like a laptop. The remote lies on the lower half.
+ * short: a phone on its side. One area, with the buttons beside the pad.
  */
-export const REFERENCE_WIDTH = 390;
-export const REFERENCE_HEIGHT = 844;
+export type LayoutKind = 'single' | 'book' | 'table' | 'short';
 
-export const GEOMETRY = {
-  topBarSideMargin: 16,
-  // Mute, device pill, and Power share one height. Tight gap so the pill
-  // stretches between the two circles like Apple's top band.
-  topBarControlSize: 46,
-  topBarGap: 10,
-  devicePillHorizontalPadding: 16,
-  chevronSize: 12,
+export interface AdaptiveLayout {
+  kind: LayoutKind;
+  /** Where the remote goes, in window coordinates. Never crosses the hinge or a system bar. */
+  main: Rect;
+  /** Where every other screen goes, or null when they open over the remote. */
+  side: Rect | null;
+  /** Puts the remote's buttons beside the pad instead of below it. */
+  row: boolean;
+  /** The remote's buttons, or in `book` the whole remote, are on the left. */
+  mirrored: boolean;
+}
 
-  gapTopBarToSurface: 18,
+export const WIDE = 600;
+const SHORT = 480;
 
-  // The touchpad is the dominant element -- it fills essentially all the
-  // remaining space between the top bar and the transport row. Height is
-  // measured from layout (see RemoteScreen), not clamped to a fixed pt range,
-  // so opening the device list only shortens the pad and never nudges Play/Back/TV.
-  touchSurfaceRadius: 32,
-  touchSurfaceSideMargin: 20,
+/** `fold.bounds` must already be in dp. */
+export function computeLayout(window: { width: number; height: number }, insets: Insets, fold: FoldState, remoteSide: 'left' | 'right'): AdaptiveLayout {
+  const left = insets.left;
+  const top = insets.top;
+  const right = window.width - insets.right;
+  const bottom = window.height - insets.bottom;
+  const width = Math.max(0, right - left);
+  const height = Math.max(0, bottom - top);
+  const whole = { x: left, y: top, width, height };
+  const mirrored = remoteSide === 'left';
+  const { bounds } = fold;
 
-  // The -10/info/captions/+10 row lives *inside* the touchpad's bottom edge
-  // (only while capabilities call for it), not as a separate element below.
-  contextualIconSize: 32,
-  contextualBottomInset: 28,
-
-  gapSurfaceToTransport: 22,
-  // Play/Pause and TV Home flank a larger, dominant Back/Menu button.
-  transportSideSize: 78,
-  transportBigSize: 120,
-  transportSideMargin: 26,
-
-  bottomMargin: 18,
-
-  deviceRowHeight: 44,
-  deviceRowIconSize: 22,
-  deviceRowCheckSlot: 22,
-} as const;
-
-/** Composition width caps -- keeps the remote from stretching edge-to-edge on large/unfolded screens. */
-export const COMPACT_MAX_WIDTH = 430;
-export const EXPANDED_MAX_WIDTH = 460;
-
-/** Usable-width threshold above which we switch from a near-1:1 phone composition to the centered/constrained one. */
-export const EXPANDED_WIDTH_THRESHOLD = 600;
+  if (fold.posture === 'half_opened' && fold.orientation === 'horizontal' && bounds && bounds.top > top && bounds.bottom < bottom) {
+    return {
+      kind: 'table',
+      side: { x: left, y: top, width, height: bounds.top - top },
+      main: { x: left, y: bounds.bottom, width, height: bottom - bounds.bottom },
+      row: width >= WIDE,
+      mirrored,
+    };
+  }
+  if (height < SHORT && width > height) return { kind: 'short', main: whole, side: null, row: true, mirrored };
+  if (width >= WIDE) {
+    const hinge = fold.orientation === 'vertical' && bounds && bounds.left > left && bounds.right < right ? bounds : null;
+    const middle = left + width / 2;
+    const first = { x: left, y: top, width: (hinge?.left ?? middle) - left, height };
+    const second = { x: hinge?.right ?? middle, y: top, width: right - (hinge?.right ?? middle), height };
+    return { kind: 'book', main: mirrored ? first : second, side: mirrored ? second : first, row: false, mirrored };
+  }
+  return { kind: 'single', main: whole, side: null, row: false, mirrored };
+}

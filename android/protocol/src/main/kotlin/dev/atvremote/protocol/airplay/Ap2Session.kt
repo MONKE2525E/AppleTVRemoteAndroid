@@ -49,6 +49,7 @@ class Ap2Session(
     private var activeBundleId: String? = null
     @Volatile var outputDeviceUid: String? = null
         private set
+    /** 0 to 1, as last reported by the receiver. */
     @Volatile var volume: Double? = null
         private set
     private val routingMutex = Mutex()
