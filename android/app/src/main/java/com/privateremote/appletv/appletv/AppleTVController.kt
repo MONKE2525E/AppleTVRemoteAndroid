@@ -14,7 +14,12 @@ import dev.atvremote.protocol.companion.ProtocolException
 import dev.atvremote.protocol.companion.TouchPhase
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.discovery.DeviceKind
-import dev.atvremote.protocol.discovery.withoutAirPlayDuplicates
+import dev.atvremote.protocol.discovery.withoutReceiverDuplicates
+import dev.atvremote.protocol.googletv.GoogleTvAuthenticationException
+import dev.atvremote.protocol.googletv.GoogleTvIdentity
+import dev.atvremote.protocol.googletv.GoogleTvLinkException
+import dev.atvremote.protocol.googletv.GoogleTvPairing
+import dev.atvremote.protocol.googletv.GoogleTvRemote
 import dev.atvremote.protocol.hap.HapException
 import dev.atvremote.protocol.companion.MediaCapabilities
 import dev.atvremote.protocol.mrp.NowPlaying
@@ -65,6 +70,8 @@ class AppleTVController(
     private val fireSubnetDiscovery = FireTvSubnetDiscovery(appContext)
     @Volatile private var fireTv: FireTvRemote? = null
     private var firePairing: FireTvRemote? = null
+    @Volatile private var googleTv: GoogleTvRemote? = null
+    private var googlePairing: GoogleTvPairing? = null
     @Volatile private var roku: RokuRemote? = null
     private val store = CredentialStore(appContext)
     private val refresher = DeviceRefresher(appContext, store)
@@ -89,7 +96,7 @@ class AppleTVController(
     @Volatile private var listedDevices = emptyList<AppleTvDevice>()
 
     private fun publishDevices(devices: List<AppleTvDevice>) {
-        val listed = withoutAirPlayDuplicates(devices)
+        val listed = withoutReceiverDuplicates(devices)
         listedDevices = listed
         listener?.onDevicesChanged(listed)
     }
@@ -258,6 +265,16 @@ class AppleTVController(
             pairingDevice = device
             return
         }
+        if (device.isGoogleTv) {
+            stopDiscovery()
+            closePairing()
+            val identity = store.loadGoogleTvIdentity() ?: withContext(Dispatchers.Default) { GoogleTvIdentity.create() }.also(store::saveGoogleTvIdentity)
+            val candidate = GoogleTvPairing(identity, device.address)
+            googlePairing = candidate
+            pairingDevice = device
+            try { candidate.start(deviceName) } catch (e: Exception) { closePairing(); throw connectionFailure(e) }
+            return
+        }
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
             startAirPlayPairing(deviceId); return
         }
@@ -292,6 +309,19 @@ class AppleTVController(
             try { connect(deviceId) } catch (e: ConnectCancelled) { Log.i(TAG, "Connect cancelled after pairing") }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Fire TV pairing succeeded but connection failed", e) }
+            return true
+        }
+        val google = googlePairing
+        if (google != null) {
+            val device = pairingDevice ?: throw IllegalStateException("No pairing in progress")
+            require(device.credentialKey == deviceId) { "Pairing device changed" }
+            try { google.finish(pin) } catch (e: Exception) { closePairing(); throw connectionFailure(e) }
+            store.saveGoogleTvPaired(deviceId)
+            republishPairing(deviceId)
+            closePairing()
+            try { connect(deviceId) } catch (e: ConnectCancelled) { Log.i(TAG, "Connect cancelled after pairing") }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "Google TV pairing succeeded but connection failed", e) }
             return true
         }
         val session = pairingSession ?: throw IllegalStateException("No pairing in progress")
@@ -329,6 +359,8 @@ class AppleTVController(
         runCatching { pairingClient?.close() }
         pairingClient = null
         firePairing = null
+        googlePairing?.close()
+        googlePairing = null
         pairingSession = null
         pairingDevice = null
     }
@@ -437,6 +469,8 @@ class AppleTVController(
         roku = null
         rokuBlocked = null
         fireTv = null
+        googleTv?.close()
+        googleTv = null
         lastNowPlaying = null
         lastCapabilities = null
         listener?.onPlaybackChanged(null)
@@ -476,7 +510,8 @@ class AppleTVController(
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
             if (e is FireTvAuthenticationException) { store.forgetDevice(deviceId); republishPairing(deviceId) }
-            val stale = e !is ConnectFailure && (e is HapException || e is FireTvAuthenticationException ||
+            val stale = e !is ConnectFailure && (e is HapException || e is GoogleTvAuthenticationException ||
+                (device.isGoogleTv && !store.hasCredentials(device)) || e is FireTvAuthenticationException ||
                 (device.isFireTv && store.loadFireTv(deviceId) == null) ||
                 (device.kind == DeviceKind.APPLE_TV && store.loadCompanion(deviceId) == null))
             val failure = connectFailure(e, stale)
@@ -496,6 +531,10 @@ class AppleTVController(
         textFocusGate.clear()
         if (device.isFireTv) {
             connectFireTv(device)
+            return
+        }
+        if (device.isGoogleTv) {
+            connectGoogleTv(device)
             return
         }
         if (device.isRoku) {
@@ -601,6 +640,57 @@ class AppleTVController(
             listener?.onCapabilitiesChanged(lastCapabilities!!)
             publishConnection(ConnectionState.Connected(device, true))
         }
+    }
+
+    /** A [quiet] reconnect replaces a session the TV hung up on without showing it. */
+    private suspend fun connectGoogleTv(device: AppleTvDevice, quiet: Boolean = false) {
+        val identity = store.loadGoogleTvIdentity()?.takeIf { store.hasCredentials(device) } ?: throw GoogleTvAuthenticationException()
+        if (!quiet) attempts.commit { publishConnection(ConnectionState.Connecting(device)) }
+        val candidate = GoogleTvRemote(identity, device.address, device.port, scope)
+        candidate.onDisconnect = { error -> if (googleTv === candidate) handleDisconnect(device, error) }
+        try {
+            closeOnCancellation({ candidate.close() }) { candidate.connect() }
+            attempts.commit {
+                if (quiet) googleTv?.close() else closeSessions()
+                googleTv = candidate
+                if (!quiet) {
+                    val named = device.copy(model = candidate.model ?: device.model)
+                    currentDevice = named
+                    store.saveLastDevice(named)
+                    lastCapabilities = MediaCapabilities(play = true, pause = true, volume = true)
+                    listener?.onCapabilitiesChanged(lastCapabilities!!)
+                    publishConnection(ConnectionState.Connected(named, true))
+                }
+            }
+        } catch (e: Exception) {
+            candidate.close()
+            throw e
+        }
+    }
+
+    private suspend fun googleCommand(block: suspend GoogleTvRemote.() -> Unit) {
+        val current = googleTv
+        try {
+            (current ?: reconnectGoogleTv()).block()
+        } catch (e: GoogleTvLinkException) {
+            currentDevice?.let { device ->
+                try { attempts.run(device.credentialKey, false) { connectGoogleTv(device, quiet = true) } }
+                catch (failed: CancellationException) { throw failed }
+                catch (failed: Exception) { googleTv = null; handleDisconnect(device, failed) }
+            }
+            throw e
+        } catch (e: IOException) {
+            // A ConnectFailure is already the result of a reconnect.
+            if (e is ConnectFailure || current == null) throw e
+            googleTv = null
+            current.close()
+            reconnectGoogleTv().block()
+        }
+    }
+
+    private suspend fun reconnectGoogleTv(): GoogleTvRemote {
+        reconnect()
+        return googleTv ?: throw ConnectFailure(ConnectCode.UNREACHABLE)
     }
 
     private suspend fun connectRoku(device: AppleTvDevice) {
@@ -714,6 +804,7 @@ class AppleTVController(
         if (userCancelled || currentDevice?.credentialKey != device.credentialKey) return
         textFocusGate.clear()
         remote = null
+        googleTv = null
         if (device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY) {
             ap2?.onDisconnect = null
             runCatching { ap2?.close() }
@@ -788,7 +879,7 @@ class AppleTVController(
     }
 
     /** Current session for a freshly bound JS runtime (Metro reload / process restart). */
-    fun isConnected(): Boolean = remote != null || roku != null || fireTv != null || (ap2 != null && currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
+    fun isConnected(): Boolean = remote != null || roku != null || fireTv != null || googleTv != null || (ap2 != null && currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
 
     /** A Fire TV that can't change the volume leaves the keys to the phone. */
     fun handlesVolumeKeys(): Boolean = isConnected() && (fireTv == null || lastCapabilities?.volume == true)
@@ -885,7 +976,7 @@ class AppleTVController(
     /** Fire-and-forget-with-retry: an Apple TV drops the connection routinely when it sleeps. */
     private suspend fun <T> command(block: suspend AppleTvRemote.() -> T): T {
         rokuBlocked?.let { throw it }
-        if (roku != null || fireTv != null) throw UnsupportedOperationException("This command is not supported on this TV")
+        if (roku != null || fireTv != null || currentDevice?.isGoogleTv == true) throw UnsupportedOperationException("This command is not supported on this TV")
         val current = remote ?: return send(reconnect() ?: throw ConnectFailure(ConnectCode.UNREACHABLE), block)
         return try {
             send(current, block)
@@ -918,6 +1009,7 @@ class AppleTVController(
 
     suspend fun sleep() {
         roku?.let { rokuSend(it) { press("SLEEP") }; return }
+        if (currentDevice?.isGoogleTv == true) { googleCommand { press(googleTvKey("SLEEP")) }; return }
         command { sleep() }
     }
 
@@ -931,6 +1023,7 @@ class AppleTVController(
             connect(deviceId)
         }
         roku?.let { rokuSend(it) { press("WAKE") }; return }
+        if (currentDevice?.isGoogleTv == true) { googleCommand { press(googleTvKey("WAKE")) }; return }
         command { wake() }
     }
 
@@ -944,6 +1037,11 @@ class AppleTVController(
     suspend fun setMuted(muted: Boolean) {
         // Fire TV only has a toggle, and doesn't say whether it's muted.
         fireTv?.let { r -> volumeGate.withLock { fireCommand(r, "MUTE") }; return }
+        if (currentDevice?.isGoogleTv == true) {
+            // Also a toggle. Always send it: the TV may have been muted with its own remote, and a press must do something.
+            volumeGate.withLock { googleCommand { press(googleTvKey("MUTE")) } }
+            return
+        }
         roku?.let {
             if (muted != rokuMuted) { rokuSend(it) { press("MUTE") }; rokuMuted = muted }
             return
@@ -1016,6 +1114,7 @@ class AppleTVController(
         }
 
     suspend fun pressButton(name: String) {
+        if (currentDevice?.isGoogleTv == true) { googleTvKey(name).let { key -> buttonGate.withLock { googleCommand { press(key) } } }; return }
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
         roku?.let { r -> buttonGate.withLock { rokuSend(r) { press(name) } }; return }
         if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
@@ -1043,6 +1142,7 @@ class AppleTVController(
             val fire = fireTv
             if (r != null) rokuSend(r) { press(if (up) "VOLUME_UP" else "VOLUME_DOWN") }
             else if (fire != null) fireCommand(fire, if (up) "VOLUME_UP" else "VOLUME_DOWN")
+            else if (currentDevice?.isGoogleTv == true) googleCommand { press(googleTvKey(if (up) "VOLUME_UP" else "VOLUME_DOWN")) }
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
                 val session = ap2 ?: throw IllegalStateException("AirPlay session is not connected")
                 session.volumeStep(up)
@@ -1053,6 +1153,7 @@ class AppleTVController(
 
     /** Held for long enough that tvOS reads it as a hold, not a tap (matches upstream's HOLD_MS). */
     suspend fun holdButton(name: String) {
+        if (currentDevice?.isGoogleTv == true) { googleTvKey(name).let { key -> buttonGate.withLock { googleCommand { hold(key) } } }; return }
         fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
         roku?.let { rokuSend(it) { press(name) }; return }
         buttonGate.withLock { command { press(buttonFromName(name), holdMs = 1000L) } }
@@ -1065,6 +1166,7 @@ class AppleTVController(
             val fire = fireTv
             if (r != null) rokuSend(r) { press("PLAY_PAUSE") }
             else if (fire != null) fireCommand(fire, "PLAY_PAUSE")
+            else if (currentDevice?.isGoogleTv == true) googleCommand { press(googleTvKey("PLAY_PAUSE")) }
             else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).sendCommand(3)
             else command { playPause() }
@@ -1087,6 +1189,8 @@ class AppleTVController(
                 if (state == PlaybackState.PLAYING && !playing || state == PlaybackState.PAUSED && playing) rokuSend(r) { press("PLAY_PAUSE") }
             } else if (fireTv != null) {
                 throw UnsupportedOperationException("Fire TV does not report playback state")
+            } else if (currentDevice?.isGoogleTv == true) {
+                googleCommand { press(googleTvKey(if (playing) "PLAY" else "PAUSE")) }
             } else if (currentDevice?.kind in listOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY))
                 (ap2 ?: throw IllegalStateException("AirPlay session is not connected")).sendCommand(if (playing) 1 else 2)
             else command { if (playing) play() else pause() }
@@ -1157,6 +1261,7 @@ class AppleTVController(
             return
         }
         fireTv?.let { r -> buttonGate.withLock { fireRequest(r) { launch(bundleId) } }; return }
+        if (device.isGoogleTv) { buttonGate.withLock { googleCommand { launch(bundleId) } }; return }
 
         val currentRemote = remote ?: throw IllegalStateException("Not connected")
         if (currentDevice !== device || remote !== currentRemote || roku != null) {
@@ -1228,6 +1333,7 @@ class AppleTVController(
         ap2?.onDisconnect = null
         touchChannel.close()
         runCatching { remote?.close() }
+        googleTv?.close()
         runCatching { ap2?.close() }
         closePairing()
         closeAirPlayPairing()

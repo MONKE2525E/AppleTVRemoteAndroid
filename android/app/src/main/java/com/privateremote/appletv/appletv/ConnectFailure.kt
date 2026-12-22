@@ -1,6 +1,7 @@
 package com.privateremote.appletv.appletv
 
 import dev.atvremote.protocol.companion.ProtocolException
+import dev.atvremote.protocol.googletv.GoogleTvLinkException
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -44,6 +45,7 @@ internal fun unreachableFailure(error: Exception): Exception =
 
 internal fun failureCode(error: Exception): String = when {
     error is ConnectFailure -> error.code.name
+    error is GoogleTvLinkException -> "LINK_REFUSED"
     error is VpnConnectionFailure -> "VPN"
     error is TargetUnsupportedException -> "TARGET_UNSUPPORTED"
     error is TransferUnsupportedException -> "TRANSFER_UNSUPPORTED"

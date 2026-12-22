@@ -1,6 +1,7 @@
 package com.privateremote.appletv.appletv
 
 import dev.atvremote.protocol.companion.ProtocolException
+import dev.atvremote.protocol.googletv.GoogleTvAuthenticationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -58,7 +59,7 @@ internal suspend fun <T> retryConnection(
 private fun isRetryableConnectionFailure(error: Exception): Boolean = when (error) {
     is RokuHttpException -> error.isRetryable
     is ConnectFailure -> false
-    is FireTvAuthenticationException -> false
+    is FireTvAuthenticationException, is GoogleTvAuthenticationException -> false
     is IOException, is TimeoutCancellationException -> true
     is ProtocolException -> error.message?.startsWith(RESPONSE_TIMEOUT_MESSAGE_PREFIX) == true
     else -> false

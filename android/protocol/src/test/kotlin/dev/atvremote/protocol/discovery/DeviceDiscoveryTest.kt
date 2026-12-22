@@ -42,7 +42,20 @@ class DeviceDiscoveryTest {
         val roku = AppleTvDevice("Roku", "1.1.1.1", 8060, identifier = "roku:1")
         val sameTv = AppleTvDevice("Roku", "1.1.1.1", 7000, identifier = "a", kind = DeviceKind.AIRPLAY, hasScreen = true)
         val speaker = AppleTvDevice("Speaker", "1.1.1.2", 7000, identifier = "b", kind = DeviceKind.AIRPLAY)
-        assertEquals(listOf(speaker, roku), withoutAirPlayDuplicates(listOf(sameTv, speaker, roku)))
+        assertEquals(listOf(speaker, roku), withoutReceiverDuplicates(listOf(sameTv, speaker, roku)))
+    }
+
+    @Test fun aGoogleTvIsListedOnceAndCanBeControlled() {
+        val tv = deviceFromService("Den", "1.1.1.1", 6466, "_androidtvremote2._tcp.", mapOf("bt" to "AA:BB"))
+        assertEquals(DeviceKind.ANDROID_TV, tv.kind)
+        assertEquals("googletv:AA:BB", tv.credentialKey)
+        assertTrue(tv.controllable)
+        assertEquals("googletv:Den", deviceFromService("Den", "1", 6466, "_androidtvremote2._tcp", emptyMap()).credentialKey)
+        assertEquals(DeviceKind.ANDROID_TV, classifyDevice(null, "googletv:AA:BB"))
+        val cast = AppleTvDevice("Den", "1.1.1.1", 8009, identifier = "cast:1", kind = DeviceKind.ANDROID_TV)
+        val otherCast = AppleTvDevice("Kitchen", "1.1.1.2", 8009, identifier = "cast:2", kind = DeviceKind.ANDROID_TV)
+        val airplay = AppleTvDevice("Den", "1.1.1.1", 7000, identifier = "a", kind = DeviceKind.AIRPLAY, hasScreen = true)
+        assertEquals(listOf(tv, otherCast), withoutReceiverDuplicates(listOf(cast, airplay, tv, otherCast)))
     }
 
     @Test fun skipsCastSpeakersAndUsesTheFriendlyName() {

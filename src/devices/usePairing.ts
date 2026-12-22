@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { deviceNoun, errorCode, failureMessage, plainMessage } from '../appletv/deviceKinds';
+import { codeLength, deviceNoun, errorCode, failureMessage, plainMessage } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { connectOrPair } from './connectOrPair';
@@ -118,9 +118,10 @@ export function usePairing(onDone: () => void) {
 
   const enterPin = (value: string) => {
     if (stage.kind !== 'code' || submitting.current) return;
-    const digits = value.replace(/\D/g, '').slice(0, 4);
-    setPin(digits);
-    if (digits.length === 4) void submit(stage.device, digits);
+    const length = codeLength(stage.device);
+    const code = value.replace(length === 6 ? /[^0-9a-f]/gi : /\D/g, '').slice(0, length).toUpperCase();
+    setPin(code);
+    if (code.length === length) void submit(stage.device, code);
   };
 
   const retryPairing = async () => {

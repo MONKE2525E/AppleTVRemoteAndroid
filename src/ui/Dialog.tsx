@@ -30,7 +30,8 @@ export function Dialog({ visible, onClose, icon, iconColor = 'primary', title, c
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
         <View pointerEvents="box-none" style={[styles.area, { left: area.x, top: area.y, width: area.width, height: area.height }]}>
           <Animated.View entering={POP_IN} accessibilityViewIsModal style={styles.card}>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            {/* A new title is a new step. Reusing the scroll view kept the old step's height as its clip on Android. */}
+            <ScrollView key={title} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {icon ? <Icon name={icon} color={iconColor} /> : null}
               <Text variant="headline" accessibilityRole="header" style={styles.title}>{title}</Text>
               {children}

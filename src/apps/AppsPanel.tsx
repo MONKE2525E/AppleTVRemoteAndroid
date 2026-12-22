@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { lookupAppleArtwork, rokuIconUri } from '../appletv/appIcons';
@@ -9,6 +9,11 @@ import type { AppInfo, AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { useStyles, type Colors } from '../theme/theme';
 import { Button } from '../ui/Button';
+import { GOOGLE_TV_APPS } from '../googletv/apps';
+import { startInputCheck } from '../googletv/InputCheck';
+import { openGoogleTvApp } from '../googletv/MissingApp';
+import { useGoogleTvSetup } from '../googletv/setup';
+import { Icon, type IconName } from '../ui/Icon';
 import { FADE_IN } from '../ui/motion';
 import { Press } from '../ui/Press';
 import { SheetScroll } from '../ui/Sheet';
@@ -21,8 +26,12 @@ const GAP = 10;
 const PADDING = 16;
 const TILE = 118;
 
+const ADD_INPUTS: AppInfo = { name: 'Add HDMI ports', bundleId: '' };
+
 type LoadState = 'loading' | 'ready' | 'error';
 type AppIcon = ImageSourcePropType | string | null;
+
+const artId = (app: AppInfo) => app.artId ?? app.bundleId;
 
 interface AppsPanelProps {
   device: AppleTVDeviceInfo;
@@ -33,7 +42,13 @@ interface AppsPanelProps {
 
 export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   const styles = useStyles(makeStyles);
-  const { apps } = useAppleTV();
+  const { apps: listed } = useAppleTV();
+  const google = deviceKind(device) === 'android_tv';
+  const setup = useGoogleTvSetup(google ? device.id : null);
+  const apps = useMemo(
+    () => (google ? GOOGLE_TV_APPS.filter(app => !setup?.hidden?.includes(app.bundleId)) : listed),
+    [google, listed, setup?.hidden],
+  );
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [attempt, setAttempt] = useState(0);
   const [artwork, setArtwork] = useState<Record<string, string>>({});
@@ -42,15 +57,15 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   const aspect = roku ? ROKU_TILE_ASPECT : TILE_ASPECT;
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || google) return;
     let cancelled = false;
     setLoadState('loading');
     appleTV.loadApps().then(ok => { if (!cancelled) setLoadState(ok ? 'ready' : 'error'); }, () => {});
     return () => { cancelled = true; };
-  }, [active, attempt, device.id]);
+  }, [active, attempt, device.id, google]);
 
   useEffect(() => {
-    const missing = apps.filter(app => !app.iconUri).map(app => app.bundleId);
+    const missing = apps.filter(app => !app.iconUri).map(artId);
     if (roku || missing.length === 0) return;
     let cancelled = false;
     lookupAppleArtwork(missing).then(found => { if (!cancelled) setArtwork(found); }, () => {});
@@ -58,27 +73,41 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   }, [apps, roku]);
 
   const iconFor = (app: AppInfo): AppIcon =>
-    roku ? rokuIconUri(device, app.bundleId) : app.iconUri ?? systemAppIcon(app.bundleId) ?? artwork[app.bundleId] ?? null;
+    roku ? rokuIconUri(device, app.bundleId) : app.iconUri ?? systemAppIcon(artId(app)) ?? artwork[artId(app)] ?? null;
 
   const columns = Math.max(3, Math.floor((width - PADDING * 2 + GAP) / (TILE + GAP)));
   // Rounded down so float error can never push the last column onto the next row.
   const tile = Math.max(0, Math.floor((width - PADDING * 2 - GAP * (columns - 1)) / columns));
 
+  const launch = (app: AppInfo) => {
+    if (google) void openGoogleTvApp(app);
+    else appleTV.launchApp(app.bundleId);
+    onLaunch?.();
+  };
+  // Null while it's being read, and empty once the TV turned out not to switch.
+  const inputs = google && setup && setup.inputs?.length !== 0 ? setup.inputs ?? [] : null;
+  const size = { width: tile, height: tile * aspect };
+
   return (
     <View style={styles.panel} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
       {apps.length > 0 && loadState !== 'error' ? (
         <SheetScroll contentContainerStyle={styles.grid}>
+          {inputs ? (
+            <>
+              {inputs.map(input => <AppTile key={input.bundleId} app={input} symbol="settings_input_hdmi" {...size} onPress={() => launch(input)} />)}
+              {inputs.length === 0 ? (
+                <AppTile app={ADD_INPUTS} symbol="settings_input_hdmi" label="Add HDMI ports" {...size} onPress={() => { startInputCheck(); onLaunch?.(); }} />
+              ) : null}
+              <View style={styles.rowEnd} />
+            </>
+          ) : null}
           {apps.map(app => (
             <AppTile
               key={`${device.id}:${app.bundleId}`}
               app={app}
               icon={iconFor(app)}
-              width={tile}
-              height={tile * aspect}
-              onPress={() => {
-                appleTV.launchApp(app.bundleId);
-                onLaunch?.();
-              }}
+              {...size}
+              onPress={() => launch(app)}
             />
           ))}
         </SheetScroll>
@@ -98,15 +127,26 @@ export function AppsPanel({ device, active, onLaunch }: AppsPanelProps) {
   );
 }
 
-function AppTile({ app, icon, width, height, onPress }: { app: AppInfo; icon: AppIcon; width: number; height: number; onPress: () => void }) {
+interface AppTileProps {
+  app: AppInfo;
+  icon?: AppIcon;
+  /** Drawn when there is no picture, instead of the first letter. */
+  symbol?: IconName;
+  label?: string;
+  width: number;
+  height: number;
+  onPress: () => void;
+}
+
+function AppTile({ app, icon = null, symbol, label = `Open ${app.name}`, width, height, onPress }: AppTileProps) {
   const styles = useStyles(makeStyles);
   const [failed, setFailed] = useState<AppIcon>(null);
   return (
     <View style={{ width }}>
-      <Press accessibilityLabel={`Open ${app.name}`} haptic="medium" radius={20} pressedRadius={30} onPress={onPress} style={[styles.tile, { width, height }]}>
+      <Press accessibilityLabel={label} haptic="medium" radius={20} pressedRadius={30} onPress={onPress} style={[styles.tile, { width, height }]}>
         {icon && failed !== icon ? (
           <Image source={typeof icon === 'string' ? { uri: icon } : icon} resizeMode="cover" onError={() => setFailed(icon)} style={{ width, height }} />
-        ) : (
+        ) : symbol ? <Icon name={symbol} size={32} color="onSecondaryContainer" /> : (
           <Text variant="headline" color="onSecondaryContainer">{app.name.trim().charAt(0).toUpperCase()}</Text>
         )}
       </Press>
@@ -133,6 +173,7 @@ function Skeleton({ count, width, height }: { count: number; width: number; heig
 const makeStyles = (c: Colors) => StyleSheet.create({
   panel: { flex: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 16, paddingHorizontal: PADDING, paddingBottom: 32 },
+  rowEnd: { width: '100%', height: 0 },
   tile: { backgroundColor: c.secondaryContainer },
   name: { fontSize: 13, lineHeight: 18, marginTop: 6, textAlign: 'center' },
   skeleton: { borderRadius: 20, marginBottom: 24, backgroundColor: c.surfaceContainerHighest },

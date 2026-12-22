@@ -1,6 +1,7 @@
 import { NativeEventEmitter } from 'react-native';
 import { captureCommandError } from '../analytics/analytics';
 import NativeAppleTV from '../specs/NativeAppleTV';
+import { forgetGoogleTvSetup } from '../googletv/setup';
 import { DEV_FAKE_UI } from './devFakeUi';
 import { FAKE_APPS, appleTVStore } from './store';
 import type {
@@ -73,7 +74,7 @@ if (!DEV_FAKE_UI) {
 
 /** Outcomes the user already sees on screen; not worth an error report. */
 const EXPECTED = new Set([
-  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED',
+  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED', 'LINK_REFUSED',
 ]);
 
 function reportCommandError(operation: string, error: unknown) {
@@ -159,6 +160,7 @@ export const appleTV = {
   },
   forgetDevice: (deviceId: string) => {
     appleTVStore.removePairedDevice(deviceId);
+    forgetGoogleTvSetup(deviceId);
     if (DEV_FAKE_UI) return Promise.resolve();
     return soft(NativeAppleTV.forgetDevice(deviceId), 'forgetDevice');
   },
@@ -213,6 +215,15 @@ export const appleTV = {
     if (DEV_FAKE_UI) return Promise.resolve();
     return soft(NativeAppleTV.launchApp(bundleId), 'launchApp');
   },
+  /** Like `launchApp`, for callers that need to know: rejects with LINK_REFUSED when nothing on the TV opens it. */
+  openOnTv: (link: string): Promise<void> =>
+    NativeAppleTV.launchApp(link).then(
+      () => undefined,
+      error => {
+        reportCommandError('launchApp', error);
+        throw error;
+      },
+    ),
 
   getDiagnosticsSnapshot: () =>
     NativeAppleTV.getDiagnosticsSnapshot() as Promise<DiagnosticsSnapshot>,

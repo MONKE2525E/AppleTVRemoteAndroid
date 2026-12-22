@@ -11,6 +11,7 @@ const BRANDS: Partial<Record<DisplayKind, keyof typeof BRAND_ICONS>> = {
   roku: 'roku',
   fire_tv: 'fireTv',
   android_tv: 'googleTv',
+  chromecast: 'googleTv',
   homepod: 'homePod',
   homepod_mini: 'homePodMini',
 };

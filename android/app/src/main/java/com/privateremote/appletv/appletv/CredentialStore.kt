@@ -3,6 +3,7 @@ package com.privateremote.appletv.appletv
 import android.content.Context
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.googletv.GoogleTvIdentity
 import dev.atvremote.protocol.hap.Credentials
 
 /**
@@ -52,6 +53,7 @@ class CredentialStore(context: Context) {
     /** Presence only, so listing devices does not decrypt anything. */
     fun hasCredentials(device: AppleTvDevice): Boolean = when {
         device.isRoku -> true
+        device.isGoogleTv -> prefs.contains("googletv:${device.credentialKey}")
         device.isFireTv -> prefs.contains("firetv:${device.credentialKey}")
         device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY -> isAirPlayPaired(device.credentialKey)
         else -> prefs.contains(companionKey(device.credentialKey))
@@ -86,8 +88,20 @@ class CredentialStore(context: Context) {
             runCatching { org.json.JSONObject(it).let { json -> Pair(json.getString("token"), json.getString("certificate")) } }.getOrNull()
         }
 
+    /** One key for this phone, made on first use. Null before then, or when it can't be read any more. */
+    fun loadGoogleTvIdentity(): GoogleTvIdentity? =
+        prefs.getString(GOOGLE_TV_IDENTITY, null)?.let(AppleTvSecureStore::decrypt)?.let { runCatching { GoogleTvIdentity.parse(it) }.getOrNull() }
+
+    fun saveGoogleTvIdentity(identity: GoogleTvIdentity) {
+        prefs.edit().putString(GOOGLE_TV_IDENTITY, AppleTvSecureStore.encrypt(identity.serialize())).apply()
+    }
+
+    fun saveGoogleTvPaired(deviceKey: String) {
+        prefs.edit().putBoolean("googletv:$deviceKey", true).apply()
+    }
+
     fun forgetDevice(deviceKey: String) {
-        prefs.edit().remove("firetv:$deviceKey").remove("routed:$deviceKey").apply()
+        prefs.edit().remove("firetv:$deviceKey").remove("googletv:$deviceKey").remove("routed:$deviceKey").apply()
         forgetCompanion(deviceKey)
         forgetAirPlay(deviceKey)
     }
@@ -151,6 +165,7 @@ class CredentialStore(context: Context) {
     private fun airplayKey(deviceKey: String) = "airplay:$deviceKey"
 
     private companion object {
+        const val GOOGLE_TV_IDENTITY = "googletv_identity"
         const val LAST_KIND = "last_device_kind"
         const val LAST_OUTPUT_UID = "last_output_uid"
         const val LAST_HAS_SCREEN = "last_has_screen"
