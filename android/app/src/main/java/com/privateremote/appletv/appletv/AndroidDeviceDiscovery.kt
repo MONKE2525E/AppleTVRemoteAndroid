@@ -11,6 +11,7 @@ import dev.atvremote.protocol.discovery.COMPANION_SERVICE_TYPE
 import dev.atvremote.protocol.discovery.DeviceDiscovery
 import dev.atvremote.protocol.discovery.deviceFromService
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.discovery.GOOGLE_TV_SERVICE_TYPE
 import dev.atvremote.protocol.discovery.isCastSpeaker
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
@@ -108,7 +109,7 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
 
             val listeners = mutableListOf<NsdManager.DiscoveryListener>()
             try {
-                (if (fireTv) listOf("_amzn-fireTv._tcp") else listOf(COMPANION_SERVICE_TYPE, "_airplay._tcp", "_googlecast._tcp")).forEach { type ->
+                (if (fireTv) listOf("_amzn-fireTv._tcp") else listOf(COMPANION_SERVICE_TYPE, "_airplay._tcp", "_googlecast._tcp", GOOGLE_TV_SERVICE_TYPE)).forEach { type ->
                     val discoveryListener = listener()
                     try {
                         nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
@@ -136,8 +137,8 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
                 )
             }
             val companionHosts = companion.map { it.address }.toSet()
-            val cast = devices.filterKeys { it.contains("_googlecast._tcp", ignoreCase = true) }.values
-            (if (fireTv) devices.values.toList() else merged + airplay.filter { it.address !in companionHosts } + cast).also { it.forEach(onResolved) }
+            val google = devices.filterKeys { it.contains("_googlecast._tcp", ignoreCase = true) || it.contains(GOOGLE_TV_SERVICE_TYPE, ignoreCase = true) }.values
+            (if (fireTv) devices.values.toList() else merged + airplay.filter { it.address !in companionHosts } + google).also { it.forEach(onResolved) }
         } } }
 
     @androidx.annotation.RequiresApi(34)

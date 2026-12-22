@@ -22,9 +22,15 @@ data class AppleTvDevice(
      * Companion port, so including it would orphan the stored pairing.
      */
     val credentialKey: String get() = identifier ?: address
-    val controllable: Boolean get() = kind != DeviceKind.ANDROID_TV
+    /** A Chromecast without Google's TV remote service can only be cast to. */
+    val controllable: Boolean get() = kind != DeviceKind.ANDROID_TV || isGoogleTv
+    val isGoogleTv: Boolean get() = identifier?.startsWith(GOOGLE_TV_ID) == true
 }
 
+private const val GOOGLE_TV_ID = "googletv:"
+
+/** Google's TV remote service, on Android TV and Google TV. */
+const val GOOGLE_TV_SERVICE_TYPE = "_androidtvremote2._tcp"
 const val COMPANION_SERVICE_TYPE = "_companion-link._tcp"
 const val COMPANION_SERVICE = "$COMPANION_SERVICE_TYPE.local."
 
@@ -45,7 +51,8 @@ enum class DeviceKind(val wireValue: String) {
 fun classifyDevice(model: String?, identifier: String?, serviceType: String = COMPANION_SERVICE_TYPE): DeviceKind = when {
     identifier?.startsWith("roku:") == true -> DeviceKind.ROKU
     identifier?.startsWith("firetv:") == true -> DeviceKind.FIRE_TV
-    serviceType.contains("_googlecast._tcp", ignoreCase = true) -> DeviceKind.ANDROID_TV
+    identifier?.startsWith(GOOGLE_TV_ID) == true -> DeviceKind.ANDROID_TV
+    listOf("_googlecast._tcp", GOOGLE_TV_SERVICE_TYPE).any { serviceType.contains(it, ignoreCase = true) } -> DeviceKind.ANDROID_TV
     model?.startsWith("AudioAccessory", ignoreCase = true) == true -> DeviceKind.HOMEPOD
     serviceType.contains("_airplay._tcp", ignoreCase = true) -> DeviceKind.AIRPLAY
     else -> DeviceKind.APPLE_TV
@@ -61,10 +68,10 @@ private fun airplayShowsVideo(features: String?): Boolean {
 fun isCastSpeaker(serviceType: String, txt: Map<String, String>): Boolean =
     serviceType.contains("_googlecast._tcp", ignoreCase = true) && txt["ca"]?.toLongOrNull()?.let { it and 1L == 0L } == true
 
-/** Roku and Fire TVs with AirPlay also answer as a receiver. Keep the entry that can be fully controlled. */
-fun withoutAirPlayDuplicates(devices: List<AppleTvDevice>): List<AppleTvDevice> {
-    val tvs = devices.filter { it.kind == DeviceKind.ROKU || it.kind == DeviceKind.FIRE_TV }.map { it.address }.toSet()
-    return devices.filterNot { it.kind == DeviceKind.AIRPLAY && it.address in tvs }
+/** A TV also answers as an AirPlay or Cast receiver. Keep the entry that can be fully controlled. */
+fun withoutReceiverDuplicates(devices: List<AppleTvDevice>): List<AppleTvDevice> {
+    val tvs = devices.filter { it.kind == DeviceKind.ROKU || it.kind == DeviceKind.FIRE_TV || it.isGoogleTv }.map { it.address }.toSet()
+    return devices.filterNot { (it.kind == DeviceKind.AIRPLAY || !it.controllable) && it.address in tvs }
 }
 
 /** Parse the relevant DNS-SD TXT records without Android dependencies. */
@@ -73,7 +80,10 @@ fun deviceFromService(name: String, address: String, port: Int, serviceType: Str
     val model = attributes["rpmd"] ?: attributes["model"] ?: attributes["md"]
     val kind = classifyDevice(model, null, serviceType)
     val id = when (kind) {
-        DeviceKind.ANDROID_TV -> attributes["id"]?.let { "cast:$it" }
+        DeviceKind.ANDROID_TV ->
+            // `bt` is the TV's Bluetooth address, which outlives a renamed TV.
+            if (serviceType.contains(GOOGLE_TV_SERVICE_TYPE, ignoreCase = true)) GOOGLE_TV_ID + (attributes["bt"]?.ifBlank { null } ?: name)
+            else attributes["id"]?.let { "cast:$it" }
         DeviceKind.AIRPLAY, DeviceKind.HOMEPOD -> attributes["deviceid"] ?: attributes["pi"] ?: attributes["rpmrtid"]
         else -> attributes["rpmrtid"]
     }

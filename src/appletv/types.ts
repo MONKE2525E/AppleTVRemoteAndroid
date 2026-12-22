@@ -25,6 +25,7 @@ export type FailureCode =
   | 'ROKU_CONTROL_LIMITED'
   | 'STALE_PAIRING'
   | 'VPN'
+  | 'LINK_REFUSED'
   | 'OTHER';
 
 export type ConnectionState =
@@ -74,6 +75,8 @@ export interface AppInfo {
   bundleId: string;
   /** Set when the TV itself says where the picture is. */
   iconUri?: string;
+  /** The Apple bundle id to look its picture up by, when `bundleId` is something else. */
+  artId?: string;
 }
 
 export interface DiagnosticsSnapshot {

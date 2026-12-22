@@ -11,6 +11,8 @@ import { AppsPanel } from '../apps/AppsPanel';
 import { AddDevicePanel } from '../devices/AddDevicePanel';
 import { DevicesPanel } from '../devices/DevicesPanel';
 import { DiagnosticsPanel } from '../diagnostics/DiagnosticsPanel';
+import { InputCheck } from '../googletv/InputCheck';
+import { MissingApp } from '../googletv/MissingApp';
 import { triggerHaptic } from '../haptics/haptics';
 import { Remote } from '../remote/Remote';
 import { TypeField } from '../remote/TypeField';
@@ -58,8 +60,8 @@ export function Shell() {
   }, [panel, hasApps]);
   const rokuSession = connection.state === 'connected' ? connection.rokuSession ?? undefined : undefined;
   const entry = useTextEntry({
-    // A Fire TV takes no text.
-    enabled: hasApps && deviceType !== 'fire_tv',
+    // The app can't type on the others.
+    enabled: deviceType === 'apple_tv' || deviceType === 'roku',
     roku: deviceType === 'roku',
     rokuSessionId: rokuSession,
     sessionId: rokuSession ?? device?.id ?? '',
@@ -182,6 +184,13 @@ export function Shell() {
             </View>
           </View>
         </Animated.View>
+      ) : null}
+
+      {device && deviceType === 'android_tv' ? (
+        <>
+          <InputCheck key={device.id} device={device} />
+          <MissingApp device={device} />
+        </>
       ) : null}
     </View>
   );

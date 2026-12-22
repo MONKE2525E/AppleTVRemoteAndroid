@@ -1,7 +1,8 @@
 # TV Remote for Android
 
-Control Apple TVs and Roku TVs from Android. The React Native interface uses
-a Kotlin Companion Link / MRP implementation for Apple TV and ECP for Roku,
+Control Apple TV, Roku, Fire TV, Google TV and Android TV from Android. The React
+Native interface uses a Kotlin Companion Link / MRP implementation for Apple TV,
+ECP for Roku and the Android TV Remote v2 protocol for Google TV and Android TV,
 with a bound service for the remote connection and playback details.
 
 ## Architecture
@@ -132,11 +133,18 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
   Roku content metadata varies by channel; exact seeking and skip-by-seconds
   are not advertised. This does not add generic HomeKit or all AirPlay TV support.
 - The phone's volume keys control the connected device: Apple TV, Roku, HomePod and
-  other AirPlay speakers, and any Fire TV that reports volume support. HomePods ignore
+  other AirPlay speakers, Google TV, and any Fire TV that reports volume support. HomePods ignore
   volume key presses over AirPlay, so the app sets the next level instead.
 - On Android, Fire TV discovery also scans the phone's local IPv4 /24 when
   multicast discovery is unavailable. On a wider subnet, devices outside that
   /24 require multicast discovery to be visible.
+- Fire TV lists its own apps, so the app drawer shows what is installed. It has no
+  network command for changing HDMI inputs.
+- Google TV and Android TV pair with the six-character code on the TV. The protocol
+  can't list apps or inputs. The drawer offers a fixed set of apps, and one that the
+  TV refuses to open can be hidden. After pairing, a short check asks whether the TV
+  really changes HDMI port; HDMI ports appear only for a TV that passes. Typing isn't
+  supported.
 - Apple TV volume uses relative up/down keys. Held rocker repeats do not queue
   behind a slow TV, and stale input expires. Every key press attempts a release
   even when cancelled or when an acknowledgement fails. Infrared-only audio setups

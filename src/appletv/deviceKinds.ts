@@ -27,9 +27,10 @@ export function isAirPlayTarget(device: AppleTVDeviceInfo): boolean {
 export const isSpeaker = (device: AppleTVDeviceInfo) => isAirPlayTarget(device) && !device.hasScreen;
 
 /** What to draw. An AirPlay TV connects like a speaker but looks like a TV, and HomePods come in two sizes. */
-export type DisplayKind = DeviceKind | 'airplay_tv' | 'homepod_mini';
+export type DisplayKind = DeviceKind | 'airplay_tv' | 'homepod_mini' | 'chromecast';
 export function displayKind(device: AppleTVDeviceInfo): DisplayKind {
   const kind = deviceKind(device);
+  if (kind === 'android_tv' && !isControllable(device)) return 'chromecast';
   if (kind === 'airplay' && device.hasScreen) return 'airplay_tv';
   // AudioAccessory1,x and 6,x are the full-size HomePods; 5,x is the mini.
   if (kind === 'homepod' && !/^AudioAccessory[16],/.test(device.model ?? '')) return 'homepod_mini';
@@ -43,11 +44,15 @@ const KIND_LABELS: Record<DisplayKind, string> = {
   homepod_mini: 'HomePod mini',
   airplay: 'AirPlay speaker',
   airplay_tv: 'AirPlay TV',
-  android_tv: 'Android TV or Chromecast',
+  android_tv: 'Google TV or Android TV',
+  chromecast: 'Chromecast',
   fire_tv: 'Fire TV',
 };
 
 export const kindLabel = (device: AppleTVDeviceInfo) => KIND_LABELS[displayKind(device)];
+
+/** Google TVs show six letters and digits, the others four digits. */
+export const codeLength = (device: AppleTVDeviceInfo) => (deviceKind(device) === 'android_tv' ? 6 : 4);
 
 /** What to call a device in a sentence: speakers are never a "TV". */
 export const deviceNoun = (device: AppleTVDeviceInfo | null) => (device && isSpeaker(device) ? 'device' : 'TV');

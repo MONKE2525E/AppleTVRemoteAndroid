@@ -58,6 +58,8 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
   const kind = device ? deviceKind(device) : null;
   const roku = kind === 'roku';
   const fireTv = kind === 'fire_tv';
+  // These don't say what is playing or whether they are on, but have a toggle for both.
+  const toggles = fireTv || kind === 'android_tv';
   const speaker = live && isAirPlayTarget(connection.device);
 
   // These belong to one device.
@@ -103,8 +105,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     setMuted(!muted);
   };
   const togglePower = () => {
-    // Fire TV doesn't say whether it's on, but it has a toggle.
-    if (fireTv) {
+    if (toggles) {
       commands.pressButton('POWER');
       return;
     }
@@ -143,8 +144,8 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     />
   );
 
-  const playIcon: IconName = fireTv ? 'play_pause' : playing ? 'pause' : 'play_arrow';
-  const playLabel = fireTv ? 'Play or pause' : playing ? 'Pause' : 'Play';
+  const playIcon: IconName = toggles ? 'play_pause' : playing ? 'pause' : 'play_arrow';
+  const playLabel = toggles ? 'Play or pause' : playing ? 'Pause' : 'Play';
   const keys = speaker ? (
     <Keys scale={scale} narrow={narrow}>
       <RoundButton size={84 * scale} iconSize={32} icon="skip_previous" accessibilityLabel="Previous" onPress={() => commands.pressButton('PREVIOUS')} />

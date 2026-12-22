@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { deviceNoun, isControllable, isRokuControlCode, kindLabel } from '../appletv/deviceKinds';
+import { codeLength, deviceNoun, isControllable, isRokuControlCode, kindLabel } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { NearbyPermissionCard } from '../components/NearbyPermissionCard';
@@ -137,7 +137,7 @@ function CodeForm({ stage: { device, ready, submitting, error }, pin, onPin, onR
       </Text>
       {ready ? (
         <>
-          <CodeBoxes pin={pin} label={`${noun} pairing code`} onPin={onPin} />
+          <CodeBoxes length={codeLength(device)} pin={pin} label={`${noun} pairing code`} onPin={onPin} />
           <Text variant="small" color="onSurfaceVariant" style={styles.center}>
             No code? Press a button on the {noun}'s own remote, then try again.
           </Text>
@@ -151,8 +151,8 @@ function CodeForm({ stage: { device, ready, submitting, error }, pin, onPin, onR
   );
 }
 
-/** Four boxes drawn under one see-through field, so the system number pad types into them. */
-function CodeBoxes({ pin, label, onPin }: { pin: string; label: string; onPin: (value: string) => void }) {
+/** Boxes drawn under one see-through field, so the system keyboard types into them. */
+function CodeBoxes({ length, pin, label, onPin }: { length: number; pin: string; label: string; onPin: (value: string) => void }) {
   const styles = useStyles(makeStyles);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // autoFocus can run before the window can take focus, leaving the keyboard down.
@@ -162,8 +162,8 @@ function CodeBoxes({ pin, label, onPin }: { pin: string; label: string; onPin: (
   }, []);
   return (
     <View style={styles.boxes}>
-      {[0, 1, 2, 3].map(index => (
-        <View key={index} style={[styles.box, index === pin.length ? styles.boxCurrent : null]}>
+      {Array.from({ length }, (_, index) => (
+        <View key={index} style={[styles.box, length > 4 ? styles.boxSmall : null, index === pin.length ? styles.boxCurrent : null]}>
           <Text style={styles.digit}>{pin[index] ?? ''}</Text>
         </View>
       ))}
@@ -172,8 +172,11 @@ function CodeBoxes({ pin, label, onPin }: { pin: string; label: string; onPin: (
         accessibilityLabel={label}
         value={pin}
         onChangeText={onPin}
-        keyboardType="number-pad"
-        maxLength={4}
+        // The password keyboard has letters and digits, and suggests nothing.
+        keyboardType={length > 4 ? 'visible-password' : 'number-pad'}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        maxLength={length}
         autoFocus
         caretHidden
         contextMenuHidden
@@ -195,6 +198,7 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   heading: { marginTop: 6 },
   boxes: { flexDirection: 'row', gap: 8, marginVertical: 14 },
   box: { width: 62, height: 74, borderRadius: 20, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center', backgroundColor: c.well },
+  boxSmall: { width: 44, height: 60, borderRadius: 16 },
   boxCurrent: { borderColor: c.primary },
   digit: { fontSize: 32, lineHeight: 40, fontFamily: FONT.semibold },
   // Android still draws transparent text faintly, and TalkBack skips a view with no opacity at all.
