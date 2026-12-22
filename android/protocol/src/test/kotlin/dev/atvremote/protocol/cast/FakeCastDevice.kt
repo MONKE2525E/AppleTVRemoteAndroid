@@ -73,9 +73,27 @@ class FakeCastDevice(port: Int = 0, address: InetAddress = InetAddress.getLoopba
 
     private fun moveTo(seconds: Double) { position = seconds; since = System.nanoTime() }
 
+    /** The app that takes sound from a phone, once it has been launched. */
+    @Volatile var stream: FakeCastStream? = null
+        private set
+    private var launches = 0
+
     private fun answer(client: Client, destination: String, body: Map<*, *>) {
+        if (body["type"] == "OFFER") {
+            val offer = ((body["offer"] as Map<*, *>)["supportedStreams"] as List<*>).single() as Map<*, *>
+            val port = stream!!.accept(offer)
+            client.send(destination, "urn:x-cast:com.google.cast.webrtc", mapOf(
+                "type" to "ANSWER", "seqNum" to body["seqNum"], "result" to "ok",
+                "answer" to mapOf("udpPort" to port, "sendIndexes" to listOf(0), "ssrcs" to listOf(99)),
+            ))
+            return
+        }
         val id = body["requestId"] ?: return
         if (destination == "receiver-0") {
+            when (body["type"]) {
+                "LAUNCH" -> stream = FakeCastStream(body["appId"] as String, "stream-${++launches}")
+                "STOP" -> if (body["sessionId"] == stream?.session) endStream()
+            }
             (body["volume"] as? Map<*, *>)?.let {
                 (it["level"] as? Number)?.let { new -> level = new.toDouble() }
                 (it["muted"] as? Boolean)?.let { new -> muted = new }
@@ -95,16 +113,32 @@ class FakeCastDevice(port: Int = 0, address: InetAddress = InetAddress.getLoopba
 
     fun tellReceiver() = tellReceiver(0, null)
 
+    fun endStream() {
+        stream?.close()
+        stream = null
+    }
+
     private fun tellReceiver(id: Any, asker: Client?) = tell("receiver-0", CastChannel.RECEIVER_NAMESPACE, id, asker, mapOf(
         "type" to "RECEIVER_STATUS",
         "status" to mapOf(
-            "applications" to if (!appOpen) emptyList() else listOf(mapOf(
-                "appId" to "MUSIC", "displayName" to "Test Music", "isIdleScreen" to false, "sessionId" to APP, "transportId" to APP,
-                "namespaces" to listOf(mapOf("name" to CastChannel.MEDIA_NAMESPACE)),
-            )),
+            "applications" to listOfNotNull(running()),
             "volume" to mapOf("controlType" to if (fixedVolume) "fixed" else "attenuation", "level" to level, "muted" to muted),
         ),
     ))
+
+    private fun running(): Map<String, Any>? {
+        val stream = stream
+        return when {
+            stream != null -> app(stream.app, "Mirroring", stream.session, "urn:x-cast:com.google.cast.webrtc")
+            appOpen -> app("MUSIC", "Test Music", APP, CastChannel.MEDIA_NAMESPACE)
+            else -> null
+        }
+    }
+
+    private fun app(id: String, name: String, session: String, namespace: String) = mapOf(
+        "appId" to id, "displayName" to name, "isIdleScreen" to false, "sessionId" to session, "transportId" to session,
+        "namespaces" to listOf(mapOf("name" to namespace)),
+    )
 
     private fun tellMedia(id: Any, asker: Client?) = tell(APP, CastChannel.MEDIA_NAMESPACE, id, asker, mapOf(
         "type" to "MEDIA_STATUS",
@@ -120,7 +154,7 @@ class FakeCastDevice(port: Int = 0, address: InetAddress = InetAddress.getLoopba
 
     fun hangUp() = clients.forEach { it.socket.close() }
 
-    override fun close() { server.close(); hangUp() }
+    override fun close() { server.close(); hangUp(); endStream() }
 
     companion object {
         const val APP = "app-1"

@@ -78,7 +78,7 @@ internal object RtpPackets {
  * uncompressed form costs no CPU and about 1.4 Mbit/s for each speaker.
  */
 internal object AlacFrame {
-    fun encode(pcm: ByteArray, offset: Int = 0, frames: Int = AudioTimeline.FRAMES_PER_PACKET): ByteArray {
+    fun encode(pcm: ByteArray, offset: Int = 0, frames: Int = AirPlayFormat.FRAMES_PER_PACKET): ByteArray {
         val out = BitWriter(frames * 4 + 8)
         out.bits(1, 3) // stereo pair
         out.bits(0, 4) // element instance

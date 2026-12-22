@@ -1,0 +1,40 @@
+# Open Screen's standalone Cast Streaming receiver (BSD licence), playing audio
+# into PipeWire. cast_sender is built too, for a self check.
+#   podman build -t speaker-sync-cast tools/speaker-sync/cast
+FROM docker.io/library/debian:trixie-slim AS build
+ARG OPENSCREEN=6ea758191f7ecc7475b4718f1a815380c8936485
+ARG DEPOT_TOOLS=b2a311149f6f3cc58159b0efaff73fbcea20b6fd
+ARG JOBS=6
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git curl python3 xz-utils file pkg-config build-essential \
+    libsdl2-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libopus-dev libvpx-dev
+
+RUN git clone -q https://chromium.googlesource.com/chromium/tools/depot_tools /depot_tools \
+ && git -C /depot_tools checkout -q "$DEPOT_TOOLS"
+ENV PATH=$PATH:/depot_tools DEPOT_TOOLS_UPDATE=0 DEPOT_TOOLS_METRICS=0
+RUN ensure_bootstrap
+
+# gclient fetches the sources and the pinned clang, rust, gn and ninja.
+WORKDIR /src
+RUN gclient config --unmanaged --name openscreen https://chromium.googlesource.com/openscreen \
+ && gclient sync --no-history --shallow --jobs 6 --revision "openscreen@$OPENSCREEN"
+
+WORKDIR /src/openscreen
+RUN buildtools/linux64/gn gen out/r --args='is_debug=false symbol_level=0 treat_warnings_as_errors=false use_sysroot=false use_remoteexec=false use_siso=false have_ffmpeg=true have_libsdl2=true have_libopus=true have_libvpx=true' \
+ && nice third_party/ninja/ninja -C out/r -j "$JOBS" cast_receiver cast_sender \
+ && mkdir -p /out/bin /out/certs \
+ && cp out/r/cast_receiver out/r/cast_sender /out/bin/ \
+ && cp LICENSE /out/LICENSE.openscreen
+# A throwaway developer certificate. Senders must trust it to connect.
+RUN cd /out/certs && /out/bin/cast_receiver -g && ls /out/certs
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsdl2-2.0-0 libavcodec61 libavformat61 libavutil59 libswresample5 libswscale8 libopus0 libvpx9 \
+    libpipewire-0.3-0t64 libpipewire-0.3-common libspa-0.2-modules pipewire-bin ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/bin/ /usr/local/bin/
+COPY --from=build /out/certs/ /certs/
+COPY --from=build /out/LICENSE.openscreen /usr/share/doc/openscreen/LICENSE
+COPY entry.sh /
+ENTRYPOINT ["/entry.sh"]

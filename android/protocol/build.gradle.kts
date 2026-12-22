@@ -12,6 +12,8 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
+    // Opus for tools/speaker-sync. The app uses the encoder built into Android.
+    testImplementation("io.github.jaredmdobson:concentus:1.0.2")
 }
 
 tasks.test {
