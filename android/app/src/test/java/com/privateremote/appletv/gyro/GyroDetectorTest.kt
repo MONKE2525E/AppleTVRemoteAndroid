@@ -40,6 +40,14 @@ class GyroDetectorTest {
         assertEquals(listOf("down"), run(pitch(4.5f, 24), pitch(-10f, 32), pitch(7f, 24), rest to 60))
     }
 
+    @Test fun `a hand that drifts during a long hold still flicks both ways`() {
+        fun pitch(rate: Float, count: Int) = listOf(rate, 0f, 0f) to count
+        for (drift in listOf(0.4f, -0.4f)) {
+            assertEquals(listOf("down"), run(pitch(drift, 400), pitch(-5f, 20), pitch(4f, 25), rest to 60))
+            assertEquals(listOf("up"), run(pitch(drift, 400), pitch(6f, 25), pitch(-6f, 25), rest to 60))
+        }
+    }
+
     @Test fun `repeated flicks each count`() {
         val flick = arrayOf(listOf(0f, 0f, -8f) to 25, listOf(0f, 0f, 6f) to 33)
         assertEquals(listOf("right", "right", "right"), run(*flick, *flick, *flick))

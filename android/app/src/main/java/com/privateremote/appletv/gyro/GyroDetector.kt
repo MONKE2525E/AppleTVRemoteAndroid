@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 
 /**
  * Turns gyro samples from one press into movements. Rates are rad/s, angles degrees.
- * Thresholds were tuned on 112 recorded takes, 56 per hand.
+ * Thresholds were tuned on 112 recorded takes, 56 per hand, and on presses made while standing.
  *
  * Every axis is set from gravity at the press, so the angle the phone is held at doesn't matter.
  * After a movement nothing else counts until the phone has swung back, so returning never fires the opposite.
@@ -23,8 +23,9 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private val peak = DoubleArray(3)
     private val rate = DoubleArray(3)
 
-    /** Pitch away from where the phone rests, in degrees. Coming back to rest is never a command, however long it took. */
+    /** Pitch since the phone last held still, in degrees. It follows a hand that drifts during a long hold. */
     private var pose = 0.0
+    private var calm = 0.0
 
     /** Seconds the upward swing in progress has been rising. */
     private var rise = 0.0
@@ -70,8 +71,8 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         rate[2] = dot(yawAxis, x, y, z)
         pose += rate[0] * dt * DEGREES
         quiet = if (rate.all { abs(it) < STILL }) quiet + dt else 0.0
-        // Settled somewhere new.
-        if (quiet > 3 && fired != "stand") pose = 0.0
+        calm = if (abs(rate[0]) < STILL) calm + dt else 0.0
+        if (calm > 0.1 && fired == null && !swinging) pose = 0.0
         val skip = ignored ?: IntArray(3) { if (abs(rate[it]) > 1.5) sign(rate[it]).toInt() else 0 }.also { ignored = it }
         if (fired != null) {
             swingBack(dt)
@@ -97,9 +98,9 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         val size = abs(angle[biggest])
         return when {
             biggest == 1 && size >= 38 && peak[1] >= 6.5 -> fire("twist", 1)
-            biggest == 2 && size >= 20 && peak[2] >= 4.6 -> fire(if (angle[2] > 0) "left" else "right", 2)
-            biggest == 0 && angle[0] <= -20 && peak[0] >= DOWN_RATE && pose <= -BELOW_REST -> fire("down", 0)
-            biggest == 0 && angle[0] >= 28 && peak[0] >= 2.5 && pose >= 20 -> {
+            biggest == 2 && size >= 16 && peak[2] >= 3.5 -> fire(if (angle[2] > 0) "left" else "right", 2)
+            biggest == 0 && angle[0] <= -18 && peak[0] >= DOWN_RATE && pose <= -BELOW_REST -> fire("down", 0)
+            biggest == 0 && angle[0] >= 25 && peak[0] >= 2.5 && pose >= 18 -> {
                 swinging = true
                 top = pose
                 null
@@ -123,7 +124,7 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         val drop = top - pose
         if (drop > 0) dropping = true
         fastestDrop = max(fastestDrop, -rate[0])
-        val flicked = peak[0] >= 4.2
+        val flicked = peak[0] >= 3.8
 
         if (drop >= max(15.0, 0.3 * top)) {
             val strong = peak[0] >= 5.5 && angle[0] >= 40
@@ -144,7 +145,7 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         else if (fired != "stand" && back < 0.4 * amount) amount += outward * dt * DEGREES
         val returned = back >= 0.45 * amount && outward > -STILL
         // Someone who stays where a flick ended has a new resting position. A stood-up phone has to come down first.
-        if (returned || fired != "stand" && quiet > 0.8) { fired = null; reset() }
+        if (returned || fired != "stand" && quiet > 1.5) { fired = null; reset() }
     }
 
     private fun fire(name: String, k: Int, direction: Int = if (angle[k] > 0) 1 else -1, size: Double = abs(angle[k]), undone: Double = 0.0): String {
@@ -175,8 +176,8 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
 
     private companion object {
         const val STILL = 0.6
-        const val DOWN_RATE = 5.0
-        const val BELOW_REST = 20
+        const val DOWN_RATE = 4.0
+        const val BELOW_REST = 12
         const val DEGREES = 180 / PI
         fun length(v: FloatArray) = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         fun unit(v: FloatArray) = length(v).let { n -> FloatArray(3) { v[it] / n } }
