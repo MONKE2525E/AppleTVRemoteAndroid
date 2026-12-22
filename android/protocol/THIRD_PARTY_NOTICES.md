@@ -41,8 +41,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Source: https://github.com/elax46/custom-brand-icons
 
-The HomePod and HomePod mini icons in `src/components/icons/brandIcons.ts`
-are copied from this project, which is licensed under the MIT License:
+The HomePod, Nest and Google Home icons in
+`src/components/icons/brandIcons.ts` are copied from this project, which is licensed under the MIT License:
 
 ```
 MIT License

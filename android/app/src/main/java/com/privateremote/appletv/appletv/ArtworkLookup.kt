@@ -16,6 +16,15 @@ internal class ArtworkLookup(context: Context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 20
     }
 
+    /** The cover a Cast device says goes with what it plays. */
+    fun download(url: String): ByteArray? {
+        synchronized(memory) { memory[url]?.let { return it } }
+        return runCatching {
+            if (URI(url).scheme !in setOf("http", "https")) return null
+            fetch(url, MAX_BYTES)?.takeIf(::isPicture)?.also { synchronized(memory) { memory[url] = it } }
+        }.getOrNull()
+    }
+
     fun find(title: String, artist: String, app: String): ByteArray? {
         if (title.isBlank() || artist.isBlank()) return null
         val key = listOf(title, artist, app).joinToString("\u0000")
@@ -36,15 +45,19 @@ internal class ArtworkLookup(context: Context) {
             val uri = URI(url)
             if (uri.scheme != "https" || !uri.host.orEmpty().endsWith(".mzstatic.com")) return null
             val bytes = fetch(url, MAX_BYTES) ?: return null
-            // Bounds decoding returns null by design; validate dimensions separately.
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 4096 || bounds.outHeight > 4096) return null
+            if (!isPicture(bytes)) return null
             directory.listFiles()?.sortedByDescending { it.lastModified() }?.drop(49)?.forEach { it.delete() }
             file.writeBytes(bytes)
             synchronized(memory) { memory[key] = bytes }
             bytes
         }.getOrNull()
+    }
+
+    /** Bounds decoding returns null by design; validate dimensions separately. */
+    private fun isPicture(bytes: ByteArray): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        return bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096
     }
 
     private fun fetch(url: String, limit: Int): ByteArray? {

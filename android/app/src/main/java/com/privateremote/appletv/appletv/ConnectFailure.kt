@@ -1,5 +1,6 @@
 package com.privateremote.appletv.appletv
 
+import dev.atvremote.protocol.cast.CastUnsupportedException
 import dev.atvremote.protocol.companion.ProtocolException
 import dev.atvremote.protocol.googletv.GoogleTvLinkException
 import android.util.Log
@@ -47,7 +48,7 @@ internal fun failureCode(error: Exception): String = when {
     error is ConnectFailure -> error.code.name
     error is GoogleTvLinkException -> "LINK_REFUSED"
     error is VpnConnectionFailure -> "VPN"
-    error is TargetUnsupportedException -> "TARGET_UNSUPPORTED"
+    error is CastUnsupportedException -> "NOT_AVAILABLE"
     error is TransferUnsupportedException -> "TRANSFER_UNSUPPORTED"
     error is UnknownTargetException -> "UNKNOWN_TARGET"
     error is TransferFailure -> error.code

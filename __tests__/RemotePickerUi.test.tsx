@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
 import { track } from '../src/analytics/analytics';
 import { appleTVStore } from '../src/appletv/store';
-import { deviceKind, isControllable, kindLabel, plainMessage } from '../src/appletv/deviceKinds';
+import { deviceKind, kindLabel, plainMessage } from '../src/appletv/deviceKinds';
 import { getPermissionStatus, requestPermission } from '../src/appletv/permissions';
 import { useAppleTV } from '../src/appletv/useAppleTV';
 import { AddDevicePanel } from '../src/devices/AddDevicePanel';
@@ -43,7 +43,7 @@ function RokuTyping() {
 const base = { address: '10.0.0.2', port: 7000, model: null, identifier: null };
 const tv: AppleTVDeviceInfo = { ...base, id: 'tv', name: 'Den', kind: 'apple_tv' };
 const roku: AppleTVDeviceInfo = { ...base, id: 'roku:1', name: 'Study', kind: 'roku', identifier: 'roku:1' };
-const speaker: AppleTVDeviceInfo = { ...base, id: 'hp', name: 'Shelf', kind: 'homepod', controllable: true };
+const speaker: AppleTVDeviceInfo = { ...base, id: 'hp', name: 'Shelf', kind: 'homepod' };
 const fire: AppleTVDeviceInfo = { ...base, id: 'firetv:1', name: 'Loft', identifier: 'firetv:1' };
 
 const cancelConnect = jest.fn(async () => {});
@@ -196,12 +196,12 @@ test('an unreachable speaker does not fall back to PIN pairing', async () => {
 
 test('the add screen splits TVs and speakers, scrolls, hides saved devices, and shows kinds instead of addresses', async () => {
   appleTVStore.setDevices([roku]);
-  appleTVStore.setDiscovered([speaker, tv, roku, { ...base, id: 'atv', name: 'Office', kind: 'android_tv', controllable: false }]);
+  appleTVStore.setDiscovered([speaker, tv, roku, { ...base, id: 'atv', name: 'Office', kind: 'cast', hasScreen: true }]);
   await render(<AddDevicePanel onDone={jest.fn()} />);
   const shown = text();
   expect(shown).toContain('Add device');
   expect(shown.indexOf('TVs')).toBeLessThan(shown.indexOf('Speakers'));
-  expect(shown).toContain('Not supported');
+  expect(shown).toContain('Cast TV');
   expect(shown).toContain('HomePod');
   expect(shown).toContain("Don't see it?");
   expect(shown).not.toContain('Study');
@@ -258,9 +258,8 @@ test.each([
   expect(track).toHaveBeenCalledWith('device_connected', { kind });
 });
 
-test('Fire TVs are controllable and labelled', () => {
+test('Fire TVs are labelled', () => {
   expect(deviceKind({ ...fire, kind: 'apple_tv' })).toBe('fire_tv');
-  expect(isControllable({ ...base, id: 'f', name: 'f', kind: 'fire_tv' })).toBe(true);
   expect(kindLabel(fire)).toBe('Fire TV');
 });
 

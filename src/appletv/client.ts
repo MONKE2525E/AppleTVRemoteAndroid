@@ -74,7 +74,7 @@ if (!DEV_FAKE_UI) {
 
 /** Outcomes the user already sees on screen; not worth an error report. */
 const EXPECTED = new Set([
-  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED', 'LINK_REFUSED',
+  'UNREACHABLE', 'WRONG_NETWORK', 'ROKU_CONTROL_DISABLED', 'ROKU_CONTROL_LIMITED', 'STALE_PAIRING', 'VPN', 'CANCELLED', 'LINK_REFUSED', 'NOT_AVAILABLE',
 ]);
 
 function reportCommandError(operation: string, error: unknown) {

@@ -16,7 +16,7 @@ jest.mock('react-native-gesture-handler', () => ({
 }));
 
 const tv: AppleTVDeviceInfo = {
-  id: 'googletv:1', name: 'Den', address: '10.0.0.2', port: 6466, model: 'Acme Set 55', identifier: 'googletv:1', kind: 'android_tv', controllable: true,
+  id: 'googletv:1', name: 'Den', address: '10.0.0.2', port: 6466, model: 'Acme Set 55', identifier: 'googletv:1', kind: 'android_tv',
 };
 const refused = () => Object.assign(new Error("This TV can't open that"), { code: 'LINK_REFUSED' });
 const launched = () => jest.mocked(NativeAppleTV.launchApp).mock.calls.map(([id]) => id);

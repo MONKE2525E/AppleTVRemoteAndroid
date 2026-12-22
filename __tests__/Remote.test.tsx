@@ -292,7 +292,7 @@ test('unfolded, apps sit beside the remote and swapping sides moves both', async
 test('picking a device to add keeps the panel while it connects', async () => {
   let refuse!: (error: Error) => void;
   jest.mocked(NativeAppleTV.connect).mockImplementationOnce(() => new Promise<void>((_, no) => { refuse = no; }));
-  const speaker = device('homepod', { controllable: true });
+  const speaker = device('homepod');
   appleTVStore.setDiscovered([speaker]);
   await render();
   await press('Den, HomePod mini');
@@ -323,7 +323,7 @@ test('while typing, the text field stays above the keyboard and Android back end
 test('Android back leaves the add device screen after a device was picked', async () => {
   connect(device('roku'));
   appleTVStore.setDevices([device('roku')]);
-  appleTVStore.setDiscovered([device('homepod', { controllable: true, name: 'Attic' })]);
+  appleTVStore.setDiscovered([device('homepod', { name: 'Attic' })]);
   jest.mocked(NativeAppleTV.connect).mockRejectedValueOnce(new Error('Refused'));
   await render();
   const listen = jest.spyOn(BackHandler, 'addEventListener');
@@ -338,7 +338,7 @@ test('Android back leaves the add device screen after a device was picked', asyn
 });
 
 test('folding the phone keeps the pairing code being entered', async () => {
-  appleTVStore.setDiscovered([device('homepod', { controllable: true, name: 'Attic' })]);
+  appleTVStore.setDiscovered([device('homepod', { name: 'Attic' })]);
   jest.mocked(NativeAppleTV.connect).mockRejectedValueOnce(new Error('Refused'));
   await render();
   await press('Attic, HomePod mini');
@@ -359,4 +359,19 @@ test('an update that repeats the last position does not turn the clock back', ()
   expect(appleTVStore.getSnapshot().playback!.receivedAt).toBe(1000);
   appleTVStore.setPlayback({ ...movie, elapsedTime: 608 });
   expect(appleTVStore.getSnapshot().playback!.receivedAt).toBe(9000);
+});
+
+test('a Cast speaker only offers what the app playing on it can do', async () => {
+  const offer = (extra: object) => appleTVStore.setCapabilities({ play: true, pause: true, nextTrack: false, previousTrack: false, volume: true, skipForward: false, skipBackward: false, ...extra });
+  connect(device('cast', { model: 'Nest Audio' }));
+  offer({});
+  await render();
+  expect(controls('Next')[0].props.disabled).toBe(true);
+  expect(controls('Play')[0].props.disabled).toBeFalsy();
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Volume' }).length).toBeGreaterThan(0);
+  await act(async () => { offer({ nextTrack: true, volume: false }); });
+  await press('Next');
+  expect(NativeAppleTV.pressButton).toHaveBeenCalledWith('NEXT');
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Volume' })).toHaveLength(0);
+  expect(controls('Mute')).toHaveLength(0);
 });

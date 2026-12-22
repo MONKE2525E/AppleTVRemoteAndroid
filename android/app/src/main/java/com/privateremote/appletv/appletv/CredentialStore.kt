@@ -52,7 +52,8 @@ class CredentialStore(context: Context) {
 
     /** Presence only, so listing devices does not decrypt anything. */
     fun hasCredentials(device: AppleTvDevice): Boolean = when {
-        device.isRoku -> true
+        // Neither asks who is controlling it.
+        device.isRoku || device.kind == DeviceKind.CAST -> true
         device.isGoogleTv -> prefs.contains("googletv:${device.credentialKey}")
         device.isFireTv -> prefs.contains("firetv:${device.credentialKey}")
         device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY -> isAirPlayPaired(device.credentialKey)
