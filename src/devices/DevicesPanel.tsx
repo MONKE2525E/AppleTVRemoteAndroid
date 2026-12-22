@@ -7,6 +7,7 @@ import { useAppleTV } from '../appletv/useAppleTV';
 import { ForgetDialog } from '../components/ForgetDialog';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { closePanels, openPanel } from '../shell/panels';
+import { phoneAudioSupported, usePhoneAudio } from '../speakers/phoneAudio';
 import { useColors } from '../theme/theme';
 import { Icon } from '../ui/Icon';
 import { Row, Section } from '../ui/List';
@@ -16,6 +17,7 @@ import { deviceSections } from './deviceSections';
 
 export function DevicesPanel({ onBack, inSheet = false }: { onBack?: () => void; inSheet?: boolean }) {
   const { devices, connection, commands } = useAppleTV();
+  const { state: playing } = usePhoneAudio();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [forgetting, setForgetting] = useState<AppleTVDeviceInfo | null>(null);
@@ -52,6 +54,14 @@ export function DevicesPanel({ onBack, inSheet = false }: { onBack?: () => void;
         </Section>
       ))}
       <Section>
+        {phoneAudioSupported ? (
+          <Row
+            icon="speaker"
+            title="Phone audio"
+            detail={playing ? `Playing on ${playing.name}` : "Play your phone's sound on a speaker"}
+            onPress={() => openPanel('phoneAudio')}
+          />
+        ) : null}
         <Row icon="add" title="Add device" onPress={() => openPanel('add')} />
       </Section>
       <ForgetDialog

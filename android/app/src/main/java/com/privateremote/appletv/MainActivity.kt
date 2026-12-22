@@ -14,6 +14,7 @@ import com.privateremote.appletv.appletv.PlaybackWidget
 import kotlinx.coroutines.launch
 import com.privateremote.appletv.appletv.VolumeKeyDispatcher
 import com.privateremote.appletv.appletv.AppleTVService
+import com.privateremote.appletv.speakers.PhoneAudio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +26,7 @@ class MainActivity : ReactActivity() {
   private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var serviceBinder: AppleTVService.LocalBinder? = null
   private val volumeKeys = VolumeKeyDispatcher(activityScope,
-    send = { up -> serviceBinder?.getController()?.nudgeVolume(up) },
+    send = { up -> if (PhoneAudio.active) PhoneAudio.nudgeVolume(up) else serviceBinder?.getController()?.nudgeVolume(up) },
     onError = { error ->
       android.util.Log.w("RemoteVolume", "TV volume command failed", error)
       serviceBinder?.reportCommandError("volume", error.javaClass.simpleName)
@@ -104,12 +105,13 @@ class MainActivity : ReactActivity() {
   /**
    * While the remote is open, the hardware volume rocker controls the Apple
    * TV's volume instead of the phone's own media volume -- matches the
-   * physical Siri Remote / reference app. Both onKeyDown and onKeyUp are
+   * physical Siri Remote / reference app. Speakers playing the phone's sound
+   * come first, because that is the volume being heard. Both onKeyDown and onKeyUp are
    * consumed so no system volume UI ever appears.
    */
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     val volume = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-    if (!volume || serviceBinder?.getController()?.handlesVolumeKeys() != true) return super.dispatchKeyEvent(event)
+    if (!volume || !PhoneAudio.active && serviceBinder?.getController()?.handlesVolumeKeys() != true) return super.dispatchKeyEvent(event)
     val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
     when (event.action) {
       KeyEvent.ACTION_DOWN -> volumeKeys.down(up, event.repeatCount > 0)

@@ -226,8 +226,11 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
         })
     }
 
-    override fun onDevicesChanged(devices: List<AppleTvDevice>) {
-        emit("devicesChanged", Arguments.createMap().apply { putArray("devices", devices.devicesToWritableArray(::isPaired)) })
+    override fun onDevicesChanged(devices: List<AppleTvDevice>, receivers: List<AppleTvDevice>) {
+        emit("devicesChanged", Arguments.createMap().apply {
+            putArray("devices", devices.devicesToWritableArray(::isPaired))
+            putArray("receivers", receivers.devicesToWritableArray { controller()?.canSendAudio(it) == true })
+        })
     }
 
     override fun onConnectionChanged(state: ConnectionState) {

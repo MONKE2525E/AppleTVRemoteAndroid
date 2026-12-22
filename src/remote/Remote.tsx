@@ -275,7 +275,7 @@ function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing
       >
         <View style={themed.pad}>
           {!live ? <ConnectionMessage connection={connection} compact={size.height < 380} /> : null}
-          {live && speaker ? <SpeakerPad space={size} /> : null}
+          {live && speaker ? <SpeakerPad device={connection.device} space={size} /> : null}
           {live && !speaker && ring && measured ? (
             <Animated.View key="ring" entering={POP_IN} style={StyleSheet.absoluteFill}>
               <SpinRing playback={ring} line={!row && size.height > 400} {...placeDial(ringSpace)} />

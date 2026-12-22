@@ -289,6 +289,29 @@ covers the system media card. The user confirmed the preceding APK appears in
 Samsung's Now Bar; physical Apple TV and this revision's Samsung rendering still
 require hardware verification.
 
+## Phone audio
+
+**Devices > Phone audio** plays whatever the phone is playing on an AirPlay or Cast
+speaker or TV. It needs Android 10. Speakers are up to 2 seconds behind the phone, so
+it suits music and not video.
+
+- Android asks for the audio recording permission once and for screen sharing every
+  time. Both are its rules for playback capture. The app records no microphone, makes no
+  picture of the screen and keeps no sound.
+- The phone is muted while it plays elsewhere, unless **Also play on this phone** is on.
+  Turning the phone up with its buttons outside the app turns that on. In the app the
+  buttons change the speakers' volume.
+- It keeps going with the screen off and locked. The notification has Quieter, Louder
+  and Stop. Stopping also pauses the music, so it doesn't carry on out loud.
+- An app can refuse to share its sound. Android then hands over silence without saying
+  so. After 4 seconds of silence while something is playing, the app says that this is why.
+- An Apple TV has to be paired for playback details first.
+
+`android/app/.../speakers/` holds the capture and its foreground service.
+`android/protocol/` sends the sound, and `tools/speaker-sync/` measures it. HomePods have
+not been tested: software receivers show the protocol works, but Apple's OS 27 may refuse
+the timing method that Android apps are limited to.
+
 ## Google Cast devices
 
 Nest and Google Home speakers, other Cast speakers, Cast TVs and speaker groups made

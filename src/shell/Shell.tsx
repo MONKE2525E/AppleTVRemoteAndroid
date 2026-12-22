@@ -19,6 +19,7 @@ import { TypeField } from '../remote/TypeField';
 import { useTextEntry } from '../remote/useTextEntry';
 import { ColourPanel } from '../settings/ColourPanel';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { PhoneAudioPanel } from '../speakers/PhoneAudioPanel';
 import { useStyles, type Colors } from '../theme/theme';
 import { PAGE_IN, PAGE_OUT } from '../ui/motion';
 import { PageHeader } from '../ui/Page';
@@ -105,6 +106,7 @@ export function Shell() {
       case 'colour': return <ColourPanel onBack={closePanel} />;
       case 'diagnostics': return <DiagnosticsPanel onBack={closePanel} />;
       case 'add': return addPanel;
+      case 'phoneAudio': return <PhoneAudioPanel onBack={closePanel} />;
       default: return null;
     }
   };

@@ -43,7 +43,8 @@ if (!DEV_FAKE_UI) {
     captureCommandError(error.operation, error);
   });
   emitter.addListener('devicesChanged', (payload: Object) => {
-    appleTVStore.setDiscovered((payload as { devices: AppleTVDeviceInfo[] }).devices);
+    const { devices, receivers } = payload as { devices: AppleTVDeviceInfo[]; receivers?: AppleTVDeviceInfo[] };
+    appleTVStore.setDiscovered(devices, receivers);
   });
   emitter.addListener('connectionChanged', (payload: Object) => {
     const connection = payload as ConnectionState;
