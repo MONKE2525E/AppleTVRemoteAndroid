@@ -55,13 +55,13 @@ class AirPlayConnection(private val host: String, private val port: Int) {
         val s = Socket()
         s.tcpNoDelay = true
         s.soTimeout = timeoutMs
+        socket = s // Assigned first so close() can interrupt the connect.
         try {
             s.connect(InetSocketAddress(host, port), timeoutMs)
         } catch (e: Exception) {
             s.close()
             throw e
         }
-        socket = s
         localIp = (s.localAddress?.hostAddress) ?: ""
     }
 

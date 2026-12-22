@@ -152,7 +152,7 @@ class AppleTVService : MediaSessionService() {
         // Clear the previous card immediately on upgrade, even if reconnecting fails.
         getSystemService(NotificationManager::class.java).cancel(PlaybackLiveUpdate.ID)
         liveUpdate = PlaybackLiveUpdate(this)
-        val scope = CoroutineScope(SupervisorJob())
+        val scope = CoroutineScope(SupervisorJob() + logUncaught("AppleTVService"))
         serviceScope = scope
         val c = AppleTVController(applicationContext, scope)
         c.listener = fanOutListener
@@ -208,7 +208,9 @@ class AppleTVService : MediaSessionService() {
                     }
                 }.onFailure { error ->
                     Log.w("PlaybackLiveUpdate", "Playback action failed", error)
-                    subscribers.forEach { it.onCommandError("playbackActivity", error.javaClass.simpleName) }
+                    if (error is Exception && error !is ConnectFailure && error !is VpnConnectionFailure && error !is ConnectCancelled) {
+                        subscribers.forEach { it.onCommandError("playbackActivity", failureCode(error)) }
+                    }
                 }
             }
         }
