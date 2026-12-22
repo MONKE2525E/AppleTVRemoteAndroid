@@ -19,8 +19,11 @@ const ACTIONS = [
   { name: 'right', label: 'Right' },
 ];
 
-/** Tap to select, swipe for one arrow. A dot shows where the finger is. */
-export function SwipePad() {
+/**
+ * Tap to select, swipe for one arrow. A dot shows where the finger is.
+ * A swipe waits for `pull` to give up first, so opening the apps never also sends an arrow.
+ */
+export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const styles = useStyles(makeStyles);
   const touch = useSharedValue(0);
   const x = useSharedValue(0);
@@ -70,6 +73,8 @@ export function SwipePad() {
       touch.value = withTiming(0, { duration: 300 });
       sent.value = false;
     });
+
+  if (pull) pan.requireExternalGestureToFail(pull);
 
   const dot = useAnimatedStyle(() => ({
     opacity: interpolate(touch.value, [0, 1], [0, 0.3]),

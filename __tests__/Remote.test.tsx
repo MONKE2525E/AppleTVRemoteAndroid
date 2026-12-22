@@ -6,12 +6,12 @@ import NativeAppleTV from '../src/specs/NativeAppleTV';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo, DeviceKind } from '../src/appletv/types';
 import { AddDevicePanel } from '../src/devices/AddDevicePanel';
-import { PullHandle } from '../src/remote/PullHandle';
+import { usePull, type Pull } from '../src/remote/PullHandle';
 import { SwipePad } from '../src/remote/SwipePad';
 import { setInputMode, setRemoteSide } from '../src/settings/preferences';
 import { closePanels, openPanel } from '../src/shell/panels';
 import { Shell } from '../src/shell/Shell';
-import { Sheet, type SheetMotion } from '../src/ui/Sheet';
+import { Sheet, SheetScroll, type SheetMotion } from '../src/ui/Sheet';
 
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
@@ -173,11 +173,16 @@ test('one swipe is one direction, and the pad works without sight', async () => 
 
 const motionAt = (progress: number) => ({ progress: { value: progress }, height: { value: 100 }, target: { value: Math.round(progress) } }) as unknown as SheetMotion;
 
+function Pulled(props: Pull) {
+  usePull(props, true, 600);
+  return null;
+}
+
 test('a cancelled pull leaves the apps closed, and a long enough one opens them', async () => {
   const pan = jest.spyOn(Gesture, 'Pan');
   const motion = motionAt(0);
   const onSettle = jest.fn();
-  await render(<PullHandle motion={motion} onPull={jest.fn()} onSettle={onSettle} />);
+  await render(<Pulled motion={motion} onPull={jest.fn()} onSettle={onSettle} />);
   const { handlers } = pan.mock.results[0].value;
   // Never started: nothing to undo.
   handlers.onFinalize({}, false);
@@ -213,6 +218,28 @@ test('a sheet closes when dragged down and returns when the drag is cancelled', 
   handlers.onStart({});
   handlers.onUpdate({ translationY: 60 });
   handlers.onEnd({ velocityY: 0 }, true);
+  handlers.onFinalize({}, true);
+  expect(motion.progress.value).toBe(0);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test('dragging a sheet by its list closes it with a short flick, but scrolls the list unless it is at the top', async () => {
+  const pan = jest.spyOn(Gesture, 'Pan');
+  const motion = motionAt(1);
+  const onClose = jest.fn();
+  await render(<Sheet motion={motion} open title="Apps" onClose={onClose}><SheetScroll testID="list" /></Sheet>);
+  motion.height.value = 800;
+  const { handlers } = pan.mock.results[1].value;
+  const fail = jest.fn();
+  const scrollTo = (y: number) => tree.root.findAllByProps({ testID: 'list' }).find(n => n.props.onScroll)!.props.onScroll({ nativeEvent: { contentOffset: { y } } });
+  handlers.onTouchesDown({}, { fail });
+  expect(fail).not.toHaveBeenCalled();
+  scrollTo(40);
+  handlers.onTouchesDown({}, { fail });
+  expect(fail).toHaveBeenCalledTimes(1);
+  handlers.onStart({});
+  handlers.onUpdate({ translationY: 50 });
+  handlers.onEnd({ velocityY: 600 }, true);
   handlers.onFinalize({}, true);
   expect(motion.progress.value).toBe(0);
   expect(onClose).toHaveBeenCalledTimes(1);

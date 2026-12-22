@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import type { Rect } from '../adaptive/geometry';
 import { deviceKind, isAirPlayTarget, kindLabel } from '../appletv/deviceKinds';
@@ -15,11 +16,10 @@ import { RoundButton } from '../ui/Button';
 import { Icon, type IconName } from '../ui/Icon';
 import { FADE_IN, POP_IN } from '../ui/motion';
 import { Press } from '../ui/Press';
-import type { SheetMotion } from '../ui/Sheet';
 import { Text } from '../ui/Text';
 import { ButtonDial } from './ButtonDial';
 import { placeDial } from './dial';
-import { PullHandle } from './PullHandle';
+import { PullHandle, usePull, type Pull } from './PullHandle';
 import { SpeakerPad } from './SpeakerPad';
 import { SpinRing } from './SpinRing';
 import { SwipePad } from './SwipePad';
@@ -40,11 +40,13 @@ interface RemoteProps {
   entry: TextEntry;
   /** Draws the text field here. A split screen has it on the other side. */
   showField: boolean;
-  /** Pulls the apps up over the remote. Absent when they have their own side. */
-  apps?: { motion: SheetMotion; onPull: () => void; onSettle: (open: boolean) => void };
+  /** Pulls the apps up over the remote. */
+  apps: Pull;
+  /** False when the apps have their own side. */
+  pullable: boolean;
 }
 
-export function Remote({ connection, area, row, mirrored, entry, showField, apps }: RemoteProps) {
+export function Remote({ connection, area, row, mirrored, entry, showField, apps, pullable }: RemoteProps) {
   const { playback, capabilities, volume, commands } = useAppleTV();
   const inputMode = useInputMode();
   const [muted, setMuted] = useState(false);
@@ -167,7 +169,8 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       ring={ring ? timed : null}
       onRing={timed ? setSpinning : undefined}
       entry={entry}
-      apps={live && !speaker && !fireTv && !entry.open && !ring ? apps : undefined}
+      apps={apps}
+      pullable={pullable && live && !speaker && !fireTv && !entry.open && !ring}
     />
   );
   const slider = speaker ? <VolumeSlider volume={volume} muted={muted} onChange={commands.setVolume} /> : null;
@@ -232,11 +235,12 @@ interface PadProps {
   /** Opens or closes the ring. Absent when the device can't use it. */
   onRing?: (open: boolean) => void;
   entry: TextEntry;
-  apps: RemoteProps['apps'];
+  apps: Pull;
+  pullable: boolean;
 }
 
 /** The dark well: a touchpad, arrows, the spin ring, what a speaker plays, or why nothing is connected. */
-function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing, entry, apps }: PadProps) {
+function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing, entry, apps, pullable }: PadProps) {
   const themed = useStyles(makeStyles);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // The pad has controls of its own on top, so it stays mounted while it resizes.
@@ -246,63 +250,67 @@ function Pad({ connection, speaker, buttons, row, skip, skipLabels, ring, onRing
   const type = entry.available && !entry.open;
   const pills = !ring && (setup || type);
   const corners = skip !== undefined && !ring;
+  const pull = usePull(apps, pullable, size.height);
   const ringSpace = { ...size, corners: false, handle: false, pills: false };
 
   return (
-    <View
-      style={styles.fill}
-      onLayout={event => {
-        const { width, height } = event.nativeEvent.layout;
-        setSize(current => (current.width === width && current.height === height ? current : { width, height }));
-      }}
-    >
-      <View style={themed.pad}>
-        {!live ? <ConnectionMessage connection={connection} compact={size.height < 380} /> : null}
-        {live && speaker ? <SpeakerPad space={size} /> : null}
-        {live && !speaker && ring && measured ? (
-          <Animated.View key="ring" entering={POP_IN} style={StyleSheet.absoluteFill}>
-            <SpinRing playback={ring} line={!row && size.height > 400} {...placeDial(ringSpace)} />
-          </Animated.View>
-        ) : null}
-        {live && !speaker && !ring && buttons && measured ? (
-          <Animated.View key="dial" entering={FADE_IN} style={StyleSheet.absoluteFill}>
-            <ButtonDial {...placeDial({ ...size, corners, handle: apps !== undefined, pills })} />
-          </Animated.View>
-        ) : null}
-        {live && !speaker && !ring && !buttons ? <SwipePad /> : null}
-      </View>
-      {pills ? (
-        <View pointerEvents="box-none" style={styles.pills}>
-          {setup ? <PlaybackPairing kind="pill" deviceId={connection.device.id} deviceName={connection.device.name} /> : null}
-          {type ? (
-            <Press accessibilityLabel="Type on TV" radius={22} pressedRadius={12} onPress={entry.show} style={themed.chip}>
-              <View style={styles.chipContent}>
-                <Icon name="keyboard" size={20} />
-                <Text variant="section">Type</Text>
-              </View>
-            </Press>
+    <GestureDetector gesture={pull}>
+      <View
+        collapsable={false}
+        style={styles.fill}
+        onLayout={event => {
+          const { width, height } = event.nativeEvent.layout;
+          setSize(current => (current.width === width && current.height === height ? current : { width, height }));
+        }}
+      >
+        <View style={themed.pad}>
+          {!live ? <ConnectionMessage connection={connection} compact={size.height < 380} /> : null}
+          {live && speaker ? <SpeakerPad space={size} /> : null}
+          {live && !speaker && ring && measured ? (
+            <Animated.View key="ring" entering={POP_IN} style={StyleSheet.absoluteFill}>
+              <SpinRing playback={ring} line={!row && size.height > 400} {...placeDial(ringSpace)} />
+            </Animated.View>
           ) : null}
+          {live && !speaker && !ring && buttons && measured ? (
+            <Animated.View key="dial" entering={FADE_IN} style={StyleSheet.absoluteFill}>
+              <ButtonDial {...placeDial({ ...size, corners, handle: pullable, pills })} />
+            </Animated.View>
+          ) : null}
+          {live && !speaker && !ring && !buttons ? <SwipePad pull={pull} /> : null}
         </View>
-      ) : null}
-      {ring ? (
-        <RoundButton icon="check" fill={null} color="onSurfaceVariant" accessibilityLabel="Done" onPress={() => onRing?.(false)} style={styles.gear} />
-      ) : speaker ? null : (
-        <RoundButton icon="settings" fill={null} color="onSurfaceVariant" haptic="selection" accessibilityLabel="Settings" onPress={() => openPanel('settings')} style={styles.gear} />
-      )}
-      {corners ? (
-        <>
-          <RoundButton
-            icon="fast_rewind" width={72} fill="surfaceContainerHigh" accessibilityLabel={skipLabels[0]}
-            onPress={() => skip(false)} onLongPress={onRing ? () => onRing(true) : undefined} style={styles.back}
-          />
-          <RoundButton
-            icon="fast_forward" width={72} fill="surfaceContainerHigh" accessibilityLabel={skipLabels[1]}
-            onPress={() => skip(true)} onLongPress={onRing ? () => onRing(true) : undefined} style={styles.forward}
-          />
-        </>
-      ) : null}
-      {apps ? <PullHandle {...apps} /> : null}
-    </View>
+        {pills ? (
+          <View pointerEvents="box-none" style={styles.pills}>
+            {setup ? <PlaybackPairing kind="pill" deviceId={connection.device.id} deviceName={connection.device.name} /> : null}
+            {type ? (
+              <Press accessibilityLabel="Type on TV" radius={22} pressedRadius={12} onPress={entry.show} style={themed.chip}>
+                <View style={styles.chipContent}>
+                  <Icon name="keyboard" size={20} />
+                  <Text variant="section">Type</Text>
+                </View>
+              </Press>
+            ) : null}
+          </View>
+        ) : null}
+        {ring ? (
+          <RoundButton icon="check" fill={null} color="onSurfaceVariant" accessibilityLabel="Done" onPress={() => onRing?.(false)} style={styles.gear} />
+        ) : speaker ? null : (
+          <RoundButton icon="settings" fill={null} color="onSurfaceVariant" haptic="selection" accessibilityLabel="Settings" onPress={() => openPanel('settings')} style={styles.gear} />
+        )}
+        {corners ? (
+          <>
+            <RoundButton
+              icon="fast_rewind" width={72} fill="surfaceContainerHigh" accessibilityLabel={skipLabels[0]}
+              onPress={() => skip(false)} onLongPress={onRing ? () => onRing(true) : undefined} style={styles.back}
+            />
+            <RoundButton
+              icon="fast_forward" width={72} fill="surfaceContainerHigh" accessibilityLabel={skipLabels[1]}
+              onPress={() => skip(true)} onLongPress={onRing ? () => onRing(true) : undefined} style={styles.forward}
+            />
+          </>
+        ) : null}
+        {pullable ? <PullHandle {...apps} /> : null}
+      </View>
+    </GestureDetector>
   );
 }
 

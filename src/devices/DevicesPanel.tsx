@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { kindLabel } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
@@ -11,6 +11,7 @@ import { useColors } from '../theme/theme';
 import { Icon } from '../ui/Icon';
 import { Row, Section } from '../ui/List';
 import { Page } from '../ui/Page';
+import { SheetScroll } from '../ui/Sheet';
 import { deviceSections } from './deviceSections';
 
 export function DevicesPanel({ onBack, inSheet = false }: { onBack?: () => void; inSheet?: boolean }) {
@@ -66,9 +67,9 @@ export function DevicesPanel({ onBack, inSheet = false }: { onBack?: () => void;
 
   if (inSheet) {
     return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
+      <SheetScroll contentContainerStyle={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
         {content}
-      </ScrollView>
+      </SheetScroll>
     );
   }
   return <Page title="Devices" onBack={onBack}>{content}</Page>;
