@@ -64,7 +64,8 @@ plays late. The sender measures the round trip before any sound and corrects for
 
 - Shairport-sync only accepts AirPlay 2 timed by PTP, whose ports an Android app
   can't open. The rig patches it to accept NTP (`receivers/shairport-ntp.patch`).
-  Passing here is not proof that a HomePod accepts the same session.
+  Passing here is not proof that a real speaker accepts the same session. One HomePod
+  mini on OS 27.3 did.
 - Open Screen's test player only corrects itself after drifting 100 ms, so the Cast
   results say little about how real speakers follow a clock.
 - It measures when samples leave each receiver, not speaker hardware or the room.

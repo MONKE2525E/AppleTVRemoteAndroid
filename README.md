@@ -321,9 +321,9 @@ sound in time with each other, with one volume for the group and one for each sp
   the group or its speakers.
 
 `android/app/.../speakers/` holds the capture and its foreground service.
-`android/protocol/` sends the sound, and `tools/speaker-sync/` measures it. HomePods have
-not been tested: software receivers show the protocol works, but Apple's OS 27 may refuse
-the timing method that Android apps are limited to.
+`android/protocol/` sends the sound, and `tools/speaker-sync/` measures it with software
+receivers. One HomePod mini on OS 27.3 has accepted a stream from this sender. How closely
+several HomePods stay together has not been measured.
 
 ## Google Cast devices
 
