@@ -96,7 +96,7 @@ export function Shell() {
       onSettings={nothingSaved && panel === null ? () => openPanel('settings') : undefined}
     />
   );
-  const render = (which: Panel) => {
+  const render = (which: Panel | 'type') => {
     switch (which) {
       case 'settings': return <SettingsPanel onBack={closePanel} />;
       case 'colour': return <ColourPanel onBack={closePanel} />;
@@ -115,6 +115,7 @@ export function Shell() {
     const room = keyboardTop === null ? area.height : keyboardTop - area.y;
     return place({ ...area, height: room < 120 ? area.height : Math.min(area.height, room) });
   };
+  const screen: Panel | 'type' | null = side ? (entry.open ? 'type' : beside) : page;
   const covered = !side && (page !== null || panel !== null);
 
   return (
@@ -145,25 +146,7 @@ export function Shell() {
         />
       </View>
 
-      {side ? (
-        <View style={[above(side), styles.clip]}>
-          <Animated.View key={entry.open ? 'type' : beside} entering={PAGE_IN} style={styles.root}>
-            {entry.open ? (
-              <>
-                <PageHeader title={`Type on ${device?.name ?? 'your TV'}`} onBack={entry.close} />
-                <View style={styles.field}><TypeField entry={entry} /></View>
-              </>
-            ) : beside === 'apps' && device ? (
-              <>
-                <PageHeader title="Apps" />
-                <AppsPanel device={device} active />
-              </>
-            ) : beside === 'devices' ? (
-              <DevicesPanel onBack={panel === 'devices' && hasApps ? closePanel : undefined} />
-            ) : render(beside)}
-          </Animated.View>
-        </View>
-      ) : (
+      {side ? null : (
         <>
           {hasApps && device ? (
             <Sheet tall title="Apps" motion={appsMotion} open={panel === 'apps'} active={panel === 'apps' || pulling} onClose={closePanels}>
@@ -173,15 +156,31 @@ export function Shell() {
           <Sheet title="Devices" motion={devicesMotion} open={panel === 'devices' && !adding} onClose={closePanels}>
             <DevicesPanel inSheet />
           </Sheet>
-          {page ? (
-            <Animated.View key={page} entering={PAGE_IN} exiting={PAGE_OUT} style={styles.page}>
-              <View style={[above(main), styles.clip]}>
-                <View style={styles.column}>{render(page)}</View>
-              </View>
-            </Animated.View>
-          ) : null}
         </>
       )}
+
+      {/* One place in the tree for both layouts, so folding keeps an open screen, and the code being typed into it. */}
+      {screen ? (
+        <Animated.View key={screen} entering={PAGE_IN} exiting={side ? undefined : PAGE_OUT} style={side ? [above(side), styles.clip] : styles.page}>
+          <View style={side ? styles.root : [above(main), styles.clip]}>
+            <View style={side ? styles.root : styles.column}>
+              {screen === 'type' ? (
+                <>
+                  <PageHeader title={`Type on ${device?.name ?? 'your TV'}`} onBack={entry.close} />
+                  <View style={styles.field}><TypeField entry={entry} /></View>
+                </>
+              ) : screen === 'apps' && device ? (
+                <>
+                  <PageHeader title="Apps" />
+                  <AppsPanel device={device} active />
+                </>
+              ) : screen === 'devices' ? (
+                <DevicesPanel onBack={panel === 'devices' && hasApps ? closePanel : undefined} />
+              ) : render(screen)}
+            </View>
+          </View>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

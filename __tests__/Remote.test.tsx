@@ -30,7 +30,7 @@ let tree: Renderer.ReactTestRenderer;
 const wrap = (children: React.ReactNode) => (
   <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 412, height: 915 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>{children}</SafeAreaProvider>
 );
-const render = async (children: React.ReactNode = <Shell />) => {
+const render = async (children: React.ReactNode = <Shell key="shell" />) => {
   await act(async () => { tree = Renderer.create(wrap(children)); });
   await act(async () => {
     tree.root.findAll(n => n.type === View && typeof n.props.onLayout === 'function')
@@ -295,4 +295,28 @@ test('Android back leaves the add device screen after a device was picked', asyn
   await act(async () => { expect(code()).toBe(true); });
   await act(async () => { expect(back()).toBe(true); });
   expect(text()).not.toContain('Add device');
+});
+
+test('folding the phone keeps the pairing code being entered', async () => {
+  appleTVStore.setDiscovered([device('homepod', { controllable: true, name: 'Attic' })]);
+  jest.mocked(NativeAppleTV.connect).mockRejectedValueOnce(new Error('Refused'));
+  await render();
+  await press('Attic, HomePod mini');
+  await act(async () => { tree.root.findByProps({ keyboardType: 'number-pad' }).props.onChangeText('12'); });
+  for (const width of [840, 412]) {
+    mockWindow = { ...mockWindow, width };
+    await act(async () => { tree.update(wrap(<Shell key="shell" />)); });
+    expect(tree.root.findByProps({ keyboardType: 'number-pad' }).props.value).toBe('12');
+  }
+  expect(NativeAppleTV.cancelPairing).not.toHaveBeenCalled();
+});
+
+test('an update that repeats the last position does not turn the clock back', () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+  appleTVStore.setPlayback(movie);
+  now.mockReturnValue(9000);
+  appleTVStore.setPlayback({ ...movie, artist: 'Someone' });
+  expect(appleTVStore.getSnapshot().playback!.receivedAt).toBe(1000);
+  appleTVStore.setPlayback({ ...movie, elapsedTime: 608 });
+  expect(appleTVStore.getSnapshot().playback!.receivedAt).toBe(9000);
 });

@@ -138,7 +138,13 @@ class AppleTVStore {
     }
     this.set({ connection, textInput: { current: null, focused: false } });
   }
-  setPlayback(playback: PlaybackInfo | null) { this.set({ playback: playback && { ...playback, receivedAt: Date.now() } }); }
+  setPlayback(playback: PlaybackInfo | null) {
+    const last = this.state.playback;
+    // Artwork and other updates repeat the last reported position, which has aged since.
+    const repeated = playback !== null && last !== null && playback.elapsedTime === last.elapsedTime &&
+      playback.playbackState === last.playbackState && playback.title === last.title && playback.duration === last.duration;
+    this.set({ playback: playback && { ...playback, receivedAt: repeated ? last.receivedAt : Date.now() } });
+  }
   setVolume(volume: number | null) { this.set({ volume }); }
   setArtwork(artworkBase64: string | null) { this.set({ artworkBase64 }); }
   setCapabilities(capabilities: CapabilitiesInfo) { this.set({ capabilities }); }
