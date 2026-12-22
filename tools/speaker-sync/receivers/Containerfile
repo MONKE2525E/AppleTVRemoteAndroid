@@ -1,0 +1,24 @@
+# AirPlay receivers whose output can be recorded. See ../README.md.
+FROM docker.io/library/alpine:3.23.4 AS build
+RUN apk add --no-cache build-base autoconf automake libtool git pkgconf linux-headers xxd \
+    popt-dev openssl-dev libconfig-dev libplist-dev libplist-util libsodium-dev libgcrypt-dev \
+    ffmpeg-dev soxr-dev pipewire-dev avahi-dev
+RUN git clone https://github.com/mikebrady/nqptp /nqptp \
+ && cd /nqptp && git checkout -q ab8fb67483411640fd7f1e193889482f2421c37c \
+ && autoreconf -i && ./configure && make -j"$(nproc)"
+RUN git clone https://github.com/mikebrady/shairport-sync /sps \
+ && cd /sps && git checkout -q 43e54632377e80e9486aa09a9cadcc057bf50c3e
+WORKDIR /sps
+RUN autoreconf -i \
+ && ./configure --sysconfdir=/etc --with-pipewire --with-soxr --with-avahi --with-ssl=openssl --with-airplay-2 \
+ && make -j"$(nproc)" && cp shairport-sync /shairport-stock
+COPY shairport-ntp.patch /
+RUN patch -p1 < /shairport-ntp.patch && make -j"$(nproc)" && cp shairport-sync /shairport-ntp
+
+FROM docker.io/library/alpine:3.23.4
+RUN apk add --no-cache libuuid popt openssl libconfig libplist libsodium libgcrypt ffmpeg-libs soxr \
+    pipewire pipewire-tools wireplumber avahi avahi-tools dbus
+COPY --from=build /nqptp/nqptp /shairport-stock /shairport-ntp /usr/local/bin/
+COPY pipewire.conf /etc/pipewire/pipewire.conf.d/speakers.conf
+COPY entry.sh /
+ENTRYPOINT ["/entry.sh"]

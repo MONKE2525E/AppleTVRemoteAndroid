@@ -1,0 +1,173 @@
+Lets shairport-sync accept an AirPlay 2 session timed by NTP, which is what a
+HomePod accepts and a phone can offer. For tests only. Applies to shairport-sync
+43e54632377e80e9486aa09a9cadcc057bf50c3e, and is under its MIT licence.
+
+diff --git a/rtp.c b/rtp.c
+diff --git a/player.c b/player.c
+index c103822..3fb5291 100644
+--- a/player.c
++++ b/player.c
+@@ -3489,7 +3489,8 @@ void player_thread_cleanup_handler(void *arg) {
+   // 4 -- AirPlay 3 in Realtime Audio Mode.
+ 
+ #ifdef CONFIG_AIRPLAY_2
+-  if (conn->airplay_type == ap_2) {
++  // TEST PATCH: an NTP session runs on the classic threads.
++  if ((conn->airplay_type == ap_2) && (conn->timing_type != ts_ntp)) {
+     debug_conn(2, conn, "Cancelling AP2 timing, control and audio threads...");
+     if (conn->airplay_stream_type == realtime_stream) {
+       debug_conn(2, conn, "Delete Realtime Audio Stream thread");
+diff --git a/rtp.c b/rtp.c
+index 56bb974..03df284 100644
+--- a/rtp.c
++++ b/rtp.c
+@@ -174,6 +174,11 @@ uint64_t local_to_remote_time_difference_now(rtsp_conn_info *conn) {
+   return result;
+ }
+ 
++#ifdef CONFIG_AIRPLAY_2
++int32_t decipher_player_put_packet(uint8_t *ciphered_audio_alt, ssize_t nread,
++                                   rtsp_conn_info *conn);
++#endif
++
+ void rtp_audio_receiver_cleanup_handler(__attribute__((unused)) void *arg) {
+   debug(3, "Audio Receiver Cleanup Done.");
+ }
+@@ -273,6 +278,15 @@ void *rtp_audio_receiver(void *arg) {
+         // if (packet[1]&0x10)
+         //	debug(1,"Audio packet Extension bit set.");
+ 
++#ifdef CONFIG_AIRPLAY_2
++        // TEST PATCH: AirPlay 2 audio is encrypted even when NTP provides the timing.
++        if (conn->airplay_stream_category == ntp_stream) {
++          if (plen > 36)
++            decipher_player_put_packet(pktp + 2, plen - 2, conn);
++          continue;
++        }
++#endif
++
+         pktp += 12;
+         plen -= 12;
+ 
+@@ -539,6 +553,13 @@ void *rtp_control_receiver(void *arg) {
+         } else if (packet[1] == 0xd6) { // resent audio data in the control path -- whaale only?
+           pktp = packet + 4;
+           plen -= 4;
++#ifdef CONFIG_AIRPLAY_2
++          if (conn->airplay_stream_category == ntp_stream) { // TEST PATCH: encrypted, as above
++            if (plen > 36)
++              decipher_player_put_packet(pktp + 2, plen - 2, conn);
++            continue;
++          }
++#endif
+           seq_t seqno = ntohs(*(uint16_t *)(pktp + 2));
+           debug_conn(3, conn, "Control Receiver -- Retransmitted Audio Data Packet %u received.",
+                      seqno);
+@@ -1190,7 +1211,7 @@ void rtp_request_resend(seq_t first, uint32_t count, rtsp_conn_info *conn) {
+     char req[8]; // *not* a standard RTCP NACK
+     req[0] = 0x80;
+ #ifdef CONFIG_AIRPLAY_2
+-    if (conn->airplay_type == ap_2) {
++    if ((conn->airplay_type == ap_2) && (conn->timing_type != ts_ntp)) {
+       if (conn->ap2_remote_control_socket_addr_length == 0) {
+         debug_conn(2, conn, "No remote socket -- skipping the resend");
+         return; // hack
+@@ -1220,7 +1241,7 @@ void rtp_request_resend(seq_t first, uint32_t count, rtsp_conn_info *conn) {
+         timeout.tv_usec = 100000;
+         int response;
+ #ifdef CONFIG_AIRPLAY_2
+-        if (conn->airplay_type == ap_2) {
++        if ((conn->airplay_type == ap_2) && (conn->timing_type != ts_ntp)) {
+           if (setsockopt(conn->ap2_control_socket, SOL_SOCKET, SO_SNDTIMEO, (char *)&timeout,
+                          sizeof(timeout)) < 0)
+             debug_conn(1, conn, "Can't set timeout on resend request socket.");
+diff --git a/rtsp.c b/rtsp.c
+index b38a916..09c8c7e 100644
+--- a/rtsp.c
++++ b/rtsp.c
+@@ -2819,8 +2819,42 @@ void handle_setup_2(rtsp_conn_info *conn, rtsp_message *req, rtsp_message *resp)
+               resp->respcode = 200;
+             }
+           } else if (conn->airplay_stream_category == ntp_stream) {
+-            debug_conn(1, conn, "SETUP: ntp stream handling is not implemented!");
+-            warn("Shairport Sync can not handle NTP streams.");
++            // TEST PATCH: accept an AirPlay 2 session timed by NTP, as a HomePod does. The audio,
++            // control and timing threads are the ones classic AirPlay uses.
++            plist_t timing_port_item = plist_dict_get_item(messagePlist, "timingPort");
++            uint64_t timing_port = 0;
++            if (timing_port_item != NULL)
++              plist_get_uint_val(timing_port_item, &timing_port);
++            conn->remote_timing_port = (int)timing_port;
++            if (timing_port == 0)
++              SETUP_FAILED("SETUP (NTP): no timingPort.");
++            if (get_play_lock(conn, 1) == play_lock_aquisition_failed) {
++              resp->respcode = 453;
++            } else {
++              conn->local_event_port = 0;
++              int lerr = bind_socket_and_port(SOCK_STREAM, conn->connection_ip_family,
++                                              conn->self_ip_string, conn->self_scope_id,
++                                              &conn->local_event_port, &conn->event_socket);
++              if (lerr)
++                SETUP_FAILED("SETUP (NTP): Error %d: no event port.", lerr);
++              if (listen(conn->event_socket, 128) != 0)
++                SETUP_FAILED("SETUP (NTP): could not listen on the event port: %d.", errno);
++              conn->ap2_event_receiver_exited = 0;
++              conn->rtp_event_thread = malloc(sizeof(pthread_t));
++              if (conn->rtp_event_thread == NULL)
++                SETUP_FAILED("SETUP (NTP): couldn't allocate space for pthread_t.");
++              if (named_pthread_create(conn->rtp_event_thread, NULL, &ap2_event_receiver,
++                                       (void *)conn, "ap2_ntp_evt_%d",
++                                       conn->connection_number) != 0) {
++                free(conn->rtp_event_thread);
++                conn->rtp_event_thread = NULL;
++                SETUP_FAILED("SETUP (NTP): could not create the event thread.");
++              }
++              plist_dict_set_item(setupResponsePlist, "eventPort",
++                                  plist_new_uint(conn->local_event_port));
++              plist_dict_set_item(setupResponsePlist, "timingPort", plist_new_uint(0));
++              resp->respcode = 200;
++            }
+           } else if (conn->airplay_stream_category == remote_control_stream) {
+   
+             debug_log_rtsp_message(3, "SETUP (no stream) \"isRemoteControlOnly\" message", req);
+@@ -3188,6 +3222,40 @@ void handle_setup_2(rtsp_conn_info *conn, rtsp_message *req, rtsp_message *resp)
+               "SETUP: streams SETUP received, but this connection does not have the play lock.");
+           resp->respcode = 453;
+         }
++      } else if (conn->airplay_stream_category == ntp_stream) {
++        // TEST PATCH: realtime (type 96) audio over the classic RTP threads.
++        plist_t stream0 = plist_array_get_item(streams, 0);
++        uint64_t control_port = 0, stream_type = 0, key_length = 0;
++        plist_t item = plist_dict_get_item(stream0, "controlPort");
++        if (item != NULL)
++          plist_get_uint_val(item, &control_port);
++        item = plist_dict_get_item(stream0, "type");
++        if (item != NULL)
++          plist_get_uint_val(item, &stream_type);
++        free(conn->session_key);
++        conn->session_key = NULL;
++        item = plist_dict_get_item(stream0, "shk");
++        if (item != NULL)
++          plist_get_data_val(item, (char **)&conn->session_key, &key_length);
++        if ((stream_type != 96) || (key_length != 32) || (control_port == 0))
++          SETUP_FAILED("SETUP (NTP): unsupported stream: type %" PRIu64 ", key %" PRIu64
++                       " bytes, controlPort %" PRIu64 ".",
++                       stream_type, key_length, control_port);
++        conn->stream.type = ast_apple_lossless;
++        conn->input_rate = 44100;
++        conn->frames_per_packet = 352;
++        rtp_setup(&conn->local, &conn->remote, control_port, conn->remote_timing_port, conn);
++        activity_monitor_signify_activity(1);
++        player_play(conn);
++        plist_t stream0dict = plist_new_dict();
++        plist_dict_set_item(stream0dict, "type", plist_new_uint(96));
++        plist_dict_set_item(stream0dict, "dataPort", plist_new_uint(conn->local_audio_port));
++        plist_dict_set_item(stream0dict, "controlPort", plist_new_uint(conn->local_control_port));
++        plist_t streams_array = plist_new_array();
++        plist_array_append_item(streams_array, stream0dict);
++        plist_dict_set_item(setupResponsePlist, "streams", streams_array);
++        conn->connection_state = connection_setup_awaiting_stream_teardown;
++        resp->respcode = 200;
+       } else if (conn->airplay_stream_category == remote_control_stream) {
+         debug_conn(3, conn, "SETUP: Remote Control Only with stream received from %s.",
+                    conn->client_ip_string);
