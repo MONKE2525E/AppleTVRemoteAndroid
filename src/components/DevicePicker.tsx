@@ -7,6 +7,7 @@ import {
   isAirPlayTarget,
   isControllable,
   isNetworkCode,
+  isSpeaker,
   kindLabel,
 } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
@@ -16,8 +17,8 @@ import { PressableScale } from './PressableScale';
 /** TVs first, then speakers. Empty sections are left out. */
 export function deviceSections(devices: AppleTVDeviceInfo[]) {
   return [
-    { title: 'TVs', devices: devices.filter(d => !isAirPlayTarget(d)) },
-    { title: 'Speakers', devices: devices.filter(isAirPlayTarget) },
+    { title: 'TVs', devices: devices.filter(d => !isSpeaker(d)) },
+    { title: 'Speakers', devices: devices.filter(isSpeaker) },
   ].filter(section => section.devices.length > 0);
 }
 
@@ -39,7 +40,7 @@ export function DevicePicker({ devices, onPick, busyId = null, labelFor = d => d
             const supported = isControllable(device);
             const content = (
               <>
-                <DeviceIcon kind={deviceKind(device)} size={22} color={supported ? COLORS.icon : COLORS.iconSecondary} />
+                <DeviceIcon device={device} size={22} color={supported ? COLORS.icon : COLORS.iconSecondary} />
                 <View style={styles.copy}>
                   <Text numberOfLines={1} style={styles.name}>{device.name}</Text>
                   <Text numberOfLines={1} style={styles.kind}>{kindLabel(device)}</Text>

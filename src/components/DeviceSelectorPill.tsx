@@ -2,7 +2,7 @@ import { StyleSheet, Text } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { COLORS } from '../animations/constants';
 import { GEOMETRY } from '../adaptive/geometry';
-import { deviceKind, kindLabel } from '../appletv/deviceKinds';
+import { kindLabel } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { DeviceIcon } from './icons/DeviceIcons';
 import { ChevronIcon } from './icons/Icons';
@@ -39,7 +39,7 @@ export function DeviceSelectorPill({ device, progress, scale, onPress }: DeviceS
         },
       ]}
     >
-      <DeviceIcon kind={deviceKind(device)} size={16 * scale} color={COLORS.icon} />
+      <DeviceIcon device={device} size={16 * scale} color={COLORS.icon} />
       <Text numberOfLines={1} style={[styles.label, { fontSize: 15 * scale, marginHorizontal: 7 * scale }]}>
         {device.name}
       </Text>

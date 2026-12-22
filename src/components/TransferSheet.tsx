@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { COLORS } from '../animations/constants';
-import { deviceKind, isControllable, kindLabel, transferErrorMessage } from '../appletv/deviceKinds';
+import { isControllable, kindLabel, transferErrorMessage } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { glassButton } from './glassButton';
@@ -107,7 +107,7 @@ export function TransferSheet({ visible, onClose }: TransferSheetProps) {
                   style={styles.row}
                 >
                   <View style={styles.rowIcon}>
-                    <DeviceIcon kind={deviceKind(device)} size={22} color={COLORS.icon} />
+                    <DeviceIcon device={device} size={22} color={COLORS.icon} />
                   </View>
                   <View style={styles.flex}>
                     <Text numberOfLines={1} style={styles.name}>{device.name}</Text>

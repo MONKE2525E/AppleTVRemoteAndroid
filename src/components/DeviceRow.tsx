@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GEOMETRY } from '../adaptive/geometry';
 import { COLORS } from '../animations/constants';
 import type { AppleTVDeviceInfo } from '../appletv/types';
-import { deviceKind } from '../appletv/deviceKinds';
 import { DeviceIcon } from './icons/DeviceIcons';
 import { glassButton } from './glassButton';
 import { PressableScale } from './PressableScale';
@@ -29,7 +28,7 @@ export function DeviceRow({ device, selected, scale, onPress, onLongPress }: Dev
       <View style={[styles.checkmarkSlot, { width: checkSlot }]}>
         {selected ? <Check size={18 * scale} color={COLORS.icon} strokeWidth={2.4} /> : null}
       </View>
-      <DeviceIcon kind={deviceKind(device)} size={GEOMETRY.deviceRowIconSize * scale} color={COLORS.icon} />
+      <DeviceIcon device={device} size={GEOMETRY.deviceRowIconSize * scale} color={COLORS.icon} />
       <Text numberOfLines={1} style={[styles.label, { fontSize: 17 * scale, marginLeft: 10 * scale }]}>
         {device.name}
       </Text>

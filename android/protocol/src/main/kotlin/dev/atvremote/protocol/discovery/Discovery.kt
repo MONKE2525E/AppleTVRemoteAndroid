@@ -12,6 +12,8 @@ data class AppleTvDevice(
     val kind: DeviceKind = classifyDevice(model, identifier),
     val outputUid: String? = null,
     val airplayPort: Int = 7000,
+    /** An AirPlay receiver that shows video: a TV rather than a speaker. */
+    val hasScreen: Boolean = false,
 ) {
     /**
      * Key used to store credentials for this device.
@@ -49,6 +51,22 @@ fun classifyDevice(model: String?, identifier: String?, serviceType: String = CO
     else -> DeviceKind.APPLE_TV
 }
 
+/** AirPlay feature bits for video (0), screen mirroring (7) and video v2 (49), sent as "0xLOW,0xHIGH". */
+private fun airplayShowsVideo(features: String?): Boolean {
+    val words = features?.split(',')?.map { it.trim().removePrefix("0x").toLongOrNull(16) ?: 0L } ?: return false
+    return words[0] and 0x81L != 0L || (words.getOrElse(1) { 0L } and 0x20000L) != 0L
+}
+
+/** Google speakers advertise like a Chromecast but without the video capability (bit 0 of `ca`). */
+fun isCastSpeaker(serviceType: String, txt: Map<String, String>): Boolean =
+    serviceType.contains("_googlecast._tcp", ignoreCase = true) && txt["ca"]?.toLongOrNull()?.let { it and 1L == 0L } == true
+
+/** Roku and Fire TVs with AirPlay also answer as a receiver. Keep the entry that can be fully controlled. */
+fun withoutAirPlayDuplicates(devices: List<AppleTvDevice>): List<AppleTvDevice> {
+    val tvs = devices.filter { it.kind == DeviceKind.ROKU || it.kind == DeviceKind.FIRE_TV }.map { it.address }.toSet()
+    return devices.filterNot { it.kind == DeviceKind.AIRPLAY && it.address in tvs }
+}
+
 /** Parse the relevant DNS-SD TXT records without Android dependencies. */
 fun deviceFromService(name: String, address: String, port: Int, serviceType: String, txt: Map<String, String>): AppleTvDevice {
     val attributes = txt.mapKeys { it.key.lowercase() }
@@ -61,5 +79,8 @@ fun deviceFromService(name: String, address: String, port: Int, serviceType: Str
     }
     val uid = attributes["psi"] ?: attributes["pi"] ?: attributes["deviceid"]
     val airplayPort = if (serviceType.contains("_airplay._tcp", ignoreCase = true)) port else 7000
-    return AppleTvDevice(name, address, port, model, id, kind, uid, airplayPort)
+    // Cast service names end in a long ID; `fn` is the name its owner chose.
+    val shownName = attributes["fn"]?.takeIf { kind == DeviceKind.ANDROID_TV && it.isNotBlank() } ?: name
+    return AppleTvDevice(shownName, address, port, model, id, kind, uid, airplayPort,
+        hasScreen = kind == DeviceKind.AIRPLAY && airplayShowsVideo(attributes["features"]))
 }

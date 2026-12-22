@@ -19,6 +19,7 @@ fun AppleTvDevice.toWritableMap(paired: Boolean): WritableMap = Arguments.create
     putString("model", model)
     putString("identifier", identifier)
     putString("kind", kind.wireValue)
+    putBoolean("hasScreen", hasScreen)
     putBoolean("controllable", controllable)
     putBoolean("paired", paired)
 }

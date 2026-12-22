@@ -1,3 +1,5 @@
+import { displayKind, kindLabel } from '../src/appletv/deviceKinds';
+import { deviceSections } from '../src/components/DevicePicker';
 import Renderer, { act } from 'react-test-renderer';
 import { deviceKind, isAirPlayTarget, isControllable, transferErrorMessage } from '../src/appletv/deviceKinds';
 import { loadCachedApps, saveCachedApps } from '../src/appletv/iconCache';
@@ -135,4 +137,22 @@ describe('App Store artwork cache', () => {
     await lookupAppleArtwork(['com.hulu.Hulu']);
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
   });
+});
+
+test('a TV with AirPlay built in is listed with the TVs, not the speakers', () => {
+  const base = { address: '', port: 7000, model: null, identifier: null, kind: 'airplay' as const };
+  const tv = { ...base, id: 'a', name: 'Den', hasScreen: true };
+  const speaker = { ...base, id: 'b', name: 'Shelf', hasScreen: false };
+  expect(deviceSections([speaker, tv])).toEqual([
+    { title: 'TVs', devices: [tv] },
+    { title: 'Speakers', devices: [speaker] },
+  ]);
+  expect([kindLabel(tv), kindLabel(speaker)]).toEqual(['AirPlay TV', 'AirPlay speaker']);
+});
+
+test('HomePod size comes from the model, and an unknown one counts as a mini', () => {
+  const kind = (model: string | null) =>
+    displayKind({ id: 'h', name: 'H', address: '', port: 1, identifier: null, kind: 'homepod', model });
+  expect(['AudioAccessory1,1', 'AudioAccessory6,1', 'AudioAccessory5,1', null].map(kind))
+    .toEqual(['homepod', 'homepod', 'homepod_mini', 'homepod_mini']);
 });

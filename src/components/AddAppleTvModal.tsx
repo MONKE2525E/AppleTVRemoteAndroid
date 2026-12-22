@@ -15,7 +15,6 @@ import { COLORS } from '../animations/constants';
 import { useAppleTV } from '../appletv/useAppleTV';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import {
-  deviceKind,
   deviceNoun,
   errorCode,
   failureMessage,
@@ -187,7 +186,7 @@ export function AddAppleTvModal({ visible, onClose }: AddAppleTvModalProps) {
 
         {stage.kind === 'pin' && (
           <View style={styles.center}>
-            <DeviceIcon kind={deviceKind(stage.device)} size={48} />
+            <DeviceIcon device={stage.device} size={48} />
             <Text style={styles.title}>
               {stage.pairingReady ? `Enter the code on ${stage.device.name}` : `Pair again with ${stage.device.name}`}
             </Text>

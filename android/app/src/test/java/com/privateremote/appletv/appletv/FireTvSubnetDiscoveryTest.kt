@@ -17,7 +17,7 @@ class FireTvSubnetDiscoveryTest {
         val address = InetAddress.getByName("192.168.0.187") as Inet4Address
         val all = subnetCandidates(address, 24)
         assertEquals(253, all.size)
-        assertTrue(all.contains("192.168.0.169"))
+        assertTrue(all.contains("192.168.0.44"))
         assertFalse(all.contains("192.168.0.187"))
         assertEquals(listOf("192.168.0.185", "192.168.0.186"), subnetCandidates(address, 30))
         assertTrue(subnetCandidates(InetAddress.getByName("8.8.8.8") as Inet4Address, 24).isEmpty())
@@ -99,11 +99,11 @@ class FireTvSubnetDiscoveryTest {
         val activations = java.util.concurrent.ConcurrentHashMap<String, Long>()
         try {
             val futures = (1..16).map {
-                attempts.submit<Boolean> { start.await(); reserveFireTvActivation(activations, "192.168.0.169", 100_000) }
+                attempts.submit<Boolean> { start.await(); reserveFireTvActivation(activations, "192.168.0.44", 100_000) }
             }
             start.countDown()
             assertEquals(1, futures.count { it.get(2, TimeUnit.SECONDS) })
-            assertTrue(reserveFireTvActivation(activations, "192.168.0.169", 160_000))
+            assertTrue(reserveFireTvActivation(activations, "192.168.0.44", 160_000))
         } finally { attempts.shutdownNow() }
     }
 

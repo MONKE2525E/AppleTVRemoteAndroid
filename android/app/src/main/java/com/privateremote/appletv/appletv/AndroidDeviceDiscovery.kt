@@ -11,6 +11,7 @@ import dev.atvremote.protocol.discovery.COMPANION_SERVICE_TYPE
 import dev.atvremote.protocol.discovery.DeviceDiscovery
 import dev.atvremote.protocol.discovery.deviceFromService
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.discovery.isCastSpeaker
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -210,10 +211,12 @@ class AndroidDeviceDiscovery(context: Context, private val fireTv: Boolean = fal
         return info.host?.hostAddress
     }
 
-    private fun parseService(info: NsdServiceInfo, host: String): AppleTvDevice =
-        if (fireTv) AppleTvDevice(info.serviceName, host, info.port, model = "Fire TV", identifier = "firetv:mdns:${info.serviceName}")
-        else deviceFromService(info.serviceName, host, info.port, info.serviceType,
-            info.attributes.mapValues { it.value.toString(Charsets.UTF_8) })
+    private fun parseService(info: NsdServiceInfo, host: String): AppleTvDevice? {
+        if (fireTv) return AppleTvDevice(info.serviceName, host, info.port, model = "Fire TV", identifier = "firetv:mdns:${info.serviceName}")
+        // Some TXT records have a key without a value.
+        val txt = info.attributes.mapValues { it.value?.toString(Charsets.UTF_8).orEmpty() }
+        return if (isCastSpeaker(info.serviceType, txt)) null else deviceFromService(info.serviceName, host, info.port, info.serviceType, txt)
+    }
 
     companion object {
         private const val TAG = "AtvDiscovery"

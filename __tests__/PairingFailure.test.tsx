@@ -13,12 +13,12 @@ jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-const roku: AppleTVDeviceInfo = { id: 'roku:1', name: 'Bedroom Roku', address: '192.168.0.198', port: 8060, model: 'Roku TV', identifier: 'roku:1' };
+const roku: AppleTVDeviceInfo = { id: 'roku:1', name: 'Bedroom Roku', address: '192.0.2.10', port: 8060, model: 'Roku TV', identifier: 'roku:1' };
 const otherTv: AppleTVDeviceInfo = { id: 'tv:other', name: 'Living Room Apple TV', address: '192.168.0.50', port: 7000, model: 'AppleTV6,2', identifier: null };
 const failed: ConnectionState = {
   state: 'failed',
   device: roku,
-  reason: 'failed to connect to /192.168.0.198 (port 8060) after 3000ms',
+  reason: 'failed to connect to /192.0.2.10 (port 8060) after 3000ms',
   stalePairing: false,
   canWake: true,
 };

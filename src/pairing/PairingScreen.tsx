@@ -4,7 +4,6 @@ import { COLORS } from '../animations/constants';
 import { PressableScale } from '../components/PressableScale';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import {
-  deviceKind,
   deviceNoun,
   errorCode,
   failureMessage,
@@ -119,7 +118,7 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
     const noun = deviceNoun(device);
     return (
       <View style={styles.container}>
-        <DeviceIcon kind={deviceKind(device)} size={48} />
+        <DeviceIcon device={device} size={48} />
         <Text style={styles.title}>Connecting to {device.name}…</Text>
         <ActivityIndicator color={COLORS.icon} />
         <PressableScale accessibilityLabel="Cancel" style={styles.secondaryButton} onPress={cancelConnecting}>
@@ -145,7 +144,7 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
     const message = actionError ?? failureMessage(stalePairing ? 'STALE_PAIRING' : code, device, reason);
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
-        {device && <DeviceIcon kind={deviceKind(device)} size={48} />}
+        {device && <DeviceIcon device={device} size={48} />}
         <Text style={styles.title}>Couldn't connect{device ? ` to ${device.name}` : ''}</Text>
         {rokuCode && device ? (
           <RokuControlGuide code={rokuCode} busy={busyId === device.id} onRetry={() => void retryConnect(device)} />
@@ -237,7 +236,7 @@ export function PairingScreen({ devices, connection }: PairingScreenProps) {
     };
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <DeviceIcon kind={deviceKind(device)} size={48} />
+        <DeviceIcon device={device} size={48} />
         <Text style={styles.title}>{pairingReady ? `Enter the code shown on ${device.name}` : `Pair again with ${device.name}`}</Text>
         {pairingReady ? (
           <>

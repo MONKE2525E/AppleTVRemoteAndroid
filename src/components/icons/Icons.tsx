@@ -1,4 +1,4 @@
-import { VolumeOff } from 'lucide-react-native';
+import { TvMinimal, VolumeOff } from 'lucide-react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { COLORS } from '../../animations/constants';
 
@@ -46,12 +46,7 @@ export function ChevronIcon({ size = 12, color = COLORS.iconSecondary }: IconPro
 }
 
 export function TVIcon({ size = DEFAULT_SIZE, color = COLORS.icon }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Rect x="3" y="5" width="18" height="12" rx="2" stroke={color} strokeWidth={2} fill="none" />
-      <Path d="M9 20h6M12 17v3" stroke={color} strokeWidth={2} strokeLinecap="round" />
-    </Svg>
-  );
+  return <TvMinimal size={size} color={color} />;
 }
 
 export function BackIcon({ size = DEFAULT_SIZE, color = COLORS.icon }: IconProps) {

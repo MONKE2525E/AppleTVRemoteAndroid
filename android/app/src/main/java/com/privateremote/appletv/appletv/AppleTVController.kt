@@ -14,6 +14,7 @@ import dev.atvremote.protocol.companion.ProtocolException
 import dev.atvremote.protocol.companion.TouchPhase
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.discovery.DeviceKind
+import dev.atvremote.protocol.discovery.withoutAirPlayDuplicates
 import dev.atvremote.protocol.hap.HapException
 import dev.atvremote.protocol.companion.MediaCapabilities
 import dev.atvremote.protocol.mrp.NowPlaying
@@ -88,8 +89,9 @@ class AppleTVController(
     @Volatile private var listedDevices = emptyList<AppleTvDevice>()
 
     private fun publishDevices(devices: List<AppleTvDevice>) {
-        listedDevices = devices
-        listener?.onDevicesChanged(devices)
+        val listed = withoutAirPlayDuplicates(devices)
+        listedDevices = listed
+        listener?.onDevicesChanged(listed)
     }
 
     fun isPaired(device: AppleTvDevice): Boolean = store.hasCredentials(device)

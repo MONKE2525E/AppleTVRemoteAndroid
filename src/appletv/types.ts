@@ -11,6 +11,8 @@ export interface AppleTVDeviceInfo {
   identifier: string | null;
   kind?: DeviceKind;
   controllable?: boolean;
+  /** An AirPlay receiver that shows video, so it is a TV rather than a speaker. */
+  hasScreen?: boolean;
   /** Whether this phone holds credentials for it, so it can connect without a PIN. */
   paired?: boolean;
 }

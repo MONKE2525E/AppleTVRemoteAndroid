@@ -113,6 +113,7 @@ class CredentialStore(context: Context) {
             .putString(LAST_KIND, device.kind.wireValue)
             .putString(LAST_OUTPUT_UID, device.outputUid)
             .putInt(LAST_AIRPLAY_PORT, device.airplayPort)
+            .putBoolean(LAST_HAS_SCREEN, device.hasScreen)
             .apply()
     }
 
@@ -134,6 +135,7 @@ class CredentialStore(context: Context) {
                 ?: dev.atvremote.protocol.discovery.classifyDevice(prefs.getString(LAST_MODEL, null), prefs.getString(LAST_IDENTIFIER, null)),
             outputUid = prefs.getString(LAST_OUTPUT_UID, null),
             airplayPort = prefs.getInt(LAST_AIRPLAY_PORT, 7000),
+            hasScreen = prefs.getBoolean(LAST_HAS_SCREEN, false),
         )
     }
 
@@ -141,7 +143,7 @@ class CredentialStore(context: Context) {
         prefs.edit()
             .remove(LAST_ID).remove(LAST_NAME).remove(LAST_ADDRESS)
             .remove(LAST_PORT).remove(LAST_MODEL).remove(LAST_IDENTIFIER)
-            .remove(LAST_KIND).remove(LAST_OUTPUT_UID).remove(LAST_AIRPLAY_PORT)
+            .remove(LAST_KIND).remove(LAST_OUTPUT_UID).remove(LAST_AIRPLAY_PORT).remove(LAST_HAS_SCREEN)
             .apply()
     }
 
@@ -151,6 +153,7 @@ class CredentialStore(context: Context) {
     private companion object {
         const val LAST_KIND = "last_device_kind"
         const val LAST_OUTPUT_UID = "last_output_uid"
+        const val LAST_HAS_SCREEN = "last_has_screen"
         const val LAST_AIRPLAY_PORT = "last_airplay_port"
         const val LAST_ID = "last_device_id"
         const val LAST_NAME = "last_device_name"
