@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Modal, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, Linking, Modal, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isAnalyticsEnabled, setAnalyticsEnabled, sendTestError, track } from '../analytics/analytics';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { clearAppCaches } from '../appletv/iconCache';
-import { kindLabel } from '../appletv/deviceKinds';
+import { isAirPlayTarget, kindLabel } from '../appletv/deviceKinds';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DiagnosticsScreen } from '../diagnostics/DiagnosticsScreen';
 import { glassButton } from '../components/glassButton';
@@ -20,6 +20,7 @@ import {
 } from '../appletv/permissions';
 import NativeAppSettings from '../specs/NativeAppSettings';
 import { openAppUpdates } from '../updates/AppUpdates';
+import { PRIVACY_URL, TERMS_URL } from '../onboarding/links';
 import { setHapticsEnabled, setInputMode, useHapticsEnabled, useInputMode, type InputMode } from './preferences';
 import { Action, Checkmark, Chevron, Row, Section, Value } from './SettingsParts';
 
@@ -29,7 +30,7 @@ export function openSettings() { openPanel?.(); }
 interface PermissionItem { id: PermissionId; title: string; detail: string }
 
 const PERMISSIONS: PermissionItem[] = [
-  { id: 'nearby', title: 'Nearby devices', detail: Platform.OS === 'android' ? 'Find Apple TVs, Fire TVs and Roku TVs on your Wi-Fi.' : 'Find Apple TVs and Roku TVs on your Wi-Fi.' },
+  { id: 'nearby', title: 'Nearby devices', detail: 'Find TVs and speakers on your Wi-Fi.' },
   { id: 'notifications', title: 'Playback activities and updates', detail: 'Playback controls and update alerts.' },
   ...(Platform.OS === 'android' && Number(Platform.Version) >= 36 ? [
     { id: 'liveUpdates' as const, title: 'Live Updates', detail: 'Playback chip and lock-screen controls.' },
@@ -39,7 +40,7 @@ const PERMISSIONS: PermissionItem[] = [
 
 const INPUT_MODES: { value: InputMode; label: string; detail: string }[] = [
   { value: 'swipe', label: 'Swipe pad', detail: 'Swipe to move, tap to select.' },
-  { value: 'buttons', label: 'Buttons', detail: 'Arrow keys like the Siri Remote.' },
+  { value: 'buttons', label: 'Buttons', detail: 'Arrow keys and a select button.' },
 ];
 
 const isSettled = (status: PermissionStatus | undefined) => status === 'granted' || status === 'notRequired';
@@ -63,7 +64,7 @@ export function SettingsScreen() {
     setTestStatus(null);
     try {
       await sendTestError();
-      setTestStatus('Test report sent. Check PostHog Error Tracking.');
+      setTestStatus('Test report sent.');
     } catch (error) {
       setTestStatus((error as Error).message || 'Could not send the test report.');
     } finally {
@@ -105,6 +106,8 @@ export function SettingsScreen() {
 
   const connected = connection.state === 'connected' ? connection.device : null;
 
+  const noun = connected && !isAirPlayTarget(connected) ? 'TV' : 'device';
+
   const permissionRight = (id: PermissionId) => {
     const status = statuses[id];
     if (status === undefined) return null;
@@ -130,16 +133,16 @@ export function SettingsScreen() {
           </View>
 
           <ScrollView contentContainerStyle={styles.content} overScrollMode="always" showsVerticalScrollIndicator={false}>
-            <Section title="Connected TV">
+            <Section title={`Connected ${noun}`}>
               <Row
                 first
-                title={connected ? connected.name : 'No TV connected'}
+                title={connected ? connected.name : 'Nothing connected'}
                 detail={
                   connected
                     ? connection.state === 'connected' && connection.airplayPaired
                       ? 'Connected, playback details on'
                       : 'Connected'
-                    : 'Pick a TV from the remote.'
+                    : 'Pick a device from the remote.'
                 }
               />
               {connected && (
@@ -156,9 +159,9 @@ export function SettingsScreen() {
               )}
               {connected && (
                 <Row
-                  title="Forget this TV"
+                  title={`Forget this ${noun}`}
                   destructive
-                  accessibilityLabel="Forget this TV"
+                  accessibilityLabel={`Forget this ${noun}`}
                   onPress={() => setConfirmForget(true)}
                 />
               )}
@@ -215,23 +218,18 @@ export function SettingsScreen() {
                   />
                 );
               })}
-              <Row
-                title="Network and discovery"
-                detail="Network access, Wi-Fi multicast and vibration are granted automatically."
-                right={<Value>Allowed</Value>}
-              />
             </Section>
 
             <Section
               title="Privacy"
-              footer="Anonymous errors and basic usage only. No device names, addresses or credentials are sent."
+              footer="Off unless you turn it on. Sends errors and basic usage with a random ID. Device names and addresses are removed."
             >
               <Row
                 first
-                title="Share crash reports"
+                title="Share analytics and crash reports"
                 right={
                   <Switch
-                    accessibilityLabel="Share crash reports"
+                    accessibilityLabel="Share analytics and crash reports"
                     value={shareDiagnostics}
                     trackColor={{ false: COLORS.controlFillPressed, true: COLORS.success }}
                     thumbColor={COLORS.icon}
@@ -239,11 +237,13 @@ export function SettingsScreen() {
                   />
                 }
               />
+              <Row title="PostHog privacy policy" onPress={() => void Linking.openURL(PRIVACY_URL)} right={<Chevron />} />
+              <Row title="PostHog terms" onPress={() => void Linking.openURL(TERMS_URL)} right={<Chevron />} />
             </Section>
 
             <Section
               title="Storage"
-              footer="Saved app lists and artwork let the drawer open with icons already drawn. Clearing them means the next open reloads from your TV and the App Store."
+              footer="Saved app lists and artwork let the drawer open with icons already drawn. Clearing them means the next open reloads from your device and the App Store."
             >
               <Row
                 first
@@ -262,14 +262,16 @@ export function SettingsScreen() {
               <Row first title="Version" right={version ? <Value>{version}</Value> : null} />
               <Row title="Check for updates" accessibilityLabel="Check for app updates" onPress={openAppUpdates} right={<Chevron />} />
               <Row title="Playback diagnostics" onPress={() => setDiagnosticsVisible(true)} right={<Chevron />} />
-              <Row
-                title="Send test crash report"
-                detail={testStatus ?? undefined}
-                accessibilityLabel="Send test error"
-                disabled={!shareDiagnostics || testing}
-                onPress={testError}
-                right={<Action>{testing ? 'Sending…' : 'Send'}</Action>}
-              />
+              {shareDiagnostics && (
+                <Row
+                  title="Send test crash report"
+                  detail={testStatus ?? undefined}
+                  accessibilityLabel="Send test error"
+                  disabled={testing}
+                  onPress={testError}
+                  right={<Action>{testing ? 'Sending…' : 'Send'}</Action>}
+                />
+              )}
             </Section>
           </ScrollView>
         </SafeAreaView>

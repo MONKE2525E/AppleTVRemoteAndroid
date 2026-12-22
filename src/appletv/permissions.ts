@@ -9,8 +9,8 @@ export async function requestDiscoveryPermission(): Promise<boolean> {
     const result = await PermissionsAndroid.request(
       'android.permission.NEARBY_WIFI_DEVICES' as (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS],
       {
-        title: 'Find Apple TVs',
-        message: 'Nearby Wi-Fi access is used to discover Apple TVs on your network.',
+        title: 'Find TVs',
+        message: 'Nearby Wi-Fi access is used to find TVs and speakers on your network.',
         buttonPositive: 'OK',
       },
     );
@@ -28,8 +28,8 @@ type AndroidPermission = (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof Pe
 const RUNTIME: Record<'nearby' | 'notifications', { permission: AndroidPermission; title: string; message: string }> = {
   nearby: {
     permission: 'android.permission.NEARBY_WIFI_DEVICES' as AndroidPermission,
-    title: 'Find Apple TVs',
-    message: 'Nearby Wi-Fi access is used to discover Apple TVs on your network.',
+    title: 'Find TVs',
+    message: 'Nearby Wi-Fi access is used to find TVs and speakers on your network.',
   },
   notifications: {
     permission: 'android.permission.POST_NOTIFICATIONS' as AndroidPermission,
