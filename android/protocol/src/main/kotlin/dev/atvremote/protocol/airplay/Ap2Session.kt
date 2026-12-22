@@ -49,13 +49,19 @@ class Ap2Session(
     private var activeBundleId: String? = null
     @Volatile var outputDeviceUid: String? = null
         private set
+    /** 0 to 1, as last reported by the receiver. */
     @Volatile var volume: Double? = null
-        private set
+        private set(value) {
+            if (value == field) return
+            field = value
+            if (value != null) onVolume?.invoke(value)
+        }
     private val routingMutex = Mutex()
     @Volatile private var routeWaiter: Pair<String, CompletableDeferred<Unit>>? = null
     private var artworkRequest: Triple<String, String, String>? = null
 
     var onNowPlaying: ((NowPlaying) -> Unit)? = null
+    var onVolume: ((Double) -> Unit)? = null
     var onDisconnect: ((Throwable?) -> Unit)? = null
 
     suspend fun connect() {
@@ -176,7 +182,7 @@ class Ap2Session(
 
     // ------------------------------------------------------------ messages
 
-    private fun handleProtobuf(message: ProtoMessage) {
+    internal fun handleProtobuf(message: ProtoMessage) {
         val type = message.varint(Mrp.FIELD_TYPE)?.toInt()
         Log.d {
             val detail = when (type) {

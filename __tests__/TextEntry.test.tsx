@@ -1,14 +1,29 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Keyboard, Modal } from 'react-native';
+import { Keyboard } from 'react-native';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
 import { appleTVStore } from '../src/appletv/store';
-import { TextEntryPrompt } from '../src/components/TextEntry';
+import { TypeField } from '../src/remote/TypeField';
+import { useTextEntry } from '../src/remote/useTextEntry';
+import { Button } from '../src/ui/Button';
 
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
 }));
+
+function TextEntryPrompt({ roku = false, rokuSessionId }: { roku?: boolean; rokuSessionId?: string }) {
+  const entry = useTextEntry({ enabled: true, roku, rokuSessionId, sessionId: rokuSessionId ?? 'tv' });
+  return (
+    <>
+      {entry.available ? <Button label="Type on TV" onPress={entry.show} /> : null}
+      {entry.open ? <TypeField entry={entry} /> : null}
+    </>
+  );
+}
+const isOpen = (tree: Renderer.ReactTestRenderer) => tree.root.findAllByProps({ accessibilityLabel: 'Text to send to TV' }).length > 0;
+const done = (tree: Renderer.ReactTestRenderer) =>
+  tree.root.findAll(n => n.props.accessibilityLabel === 'Done typing' && typeof n.props.onPress === 'function')[0].props.onPress();
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -35,9 +50,9 @@ test('Roku offers manual typing, sends edits in order, and starts a fresh sessio
   expect(NativeAppleTV.sendRokuEdit).toHaveBeenNthCalledWith(1, 'session-a', 0, 'ab');
   expect(NativeAppleTV.sendRokuEdit).toHaveBeenNthCalledWith(2, 'session-a', 1, 'c');
   const dismiss = jest.spyOn(Keyboard, 'dismiss');
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   expect(dismiss).toHaveBeenCalled();
-  expect(tree!.root.findByType(Modal).props.visible).toBe(false);
+  expect(isOpen(tree!)).toBe(false);
   await act(async () => { open().props.onPress(); });
   expect(input().props.value).toBe('');
   await act(async () => { input().props.onChangeText('x'); });
@@ -56,12 +71,12 @@ test('Roku keeps the remote covered until queued text finishes after Done', asyn
   const input = () => tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' });
   await act(async () => { input().props.onChangeText('a'); });
   await act(async () => { input().props.onChangeText('ab'); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
-  expect(tree!.root.findByType(Modal).props.visible).toBe(true);
+  await act(async () => { done(tree!); });
+  expect(isOpen(tree!)).toBe(true);
   expect(input().props.editable).toBe(false);
   await act(async () => { release(); });
   expect(NativeAppleTV.sendRokuEdit).toHaveBeenLastCalledWith('session-a', 0, 'b');
-  expect(tree!.root.findByType(Modal).props.visible).toBe(false);
+  expect(isOpen(tree!)).toBe(false);
   await act(async () => { tree!.unmount(); });
 });
 
@@ -75,14 +90,14 @@ test('Roku stops queued edits and reports a failed send', async () => {
   const input = () => tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' });
   await act(async () => { input().props.onChangeText('a'); });
   await act(async () => { input().props.onChangeText('ab'); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   await act(async () => { reject(new Error('network')); });
-  expect(tree!.root.findByType(Modal).props.visible).toBe(true);
+  expect(isOpen(tree!)).toBe(true);
   expect(input().props.editable).toBe(false);
   expect(tree!.root.findAllByProps({ children: 'Text may be incomplete. Check your Roku before trying again.' }).length).toBeGreaterThan(0);
   expect(NativeAppleTV.sendRokuEdit).toHaveBeenCalledTimes(1);
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
-  expect(tree!.root.findByType(Modal).props.visible).toBe(false);
+  await act(async () => { done(tree!); });
+  expect(isOpen(tree!)).toBe(false);
   await act(async () => { tree!.unmount(); });
 });
 
@@ -130,7 +145,7 @@ test('reopening keeps the text typed while the TV still reports the stale snapsh
   const openPill = () => tree!.root.findAll(n => n.props.accessibilityLabel === 'Type on TV' && typeof n.props.onPress === 'function')[0];
   await act(async () => { openPill().props.onPress(); });
   await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.onChangeText('abc'); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   await act(async () => { openPill().props.onPress(); });
   expect(tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.value).toBe('abc');
   await act(async () => { tree!.unmount(); });
@@ -145,7 +160,7 @@ test('reopening keeps the latest text after several completed sends', async () =
   await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.onChangeText('abc'); });
   await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.onChangeText('abcd'); });
   await act(async () => { appleTVStore.setTextInput({ current: 'abc', focused: true }); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   await act(async () => { openPill().props.onPress(); });
   expect(tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.value).toBe('abcd');
   await act(async () => { tree!.unmount(); });
@@ -177,13 +192,13 @@ test('adopting a new TV snapshot restarts the stale history', async () => {
   const input = () => tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' });
   await act(async () => { openPill().props.onPress(); });
   await act(async () => { input().props.onChangeText('abc'); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   await act(async () => { appleTVStore.setTextInput({ current: 'xyz', focused: true }); });
   await act(async () => { openPill().props.onPress(); });
   expect(input().props.value).toBe('xyz');
   await act(async () => { input().props.onChangeText('xyz1'); });
   await act(async () => { appleTVStore.setTextInput({ current: 'xyz', focused: true }); });
-  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Done typing' }).props.onPress(); });
+  await act(async () => { done(tree!); });
   await act(async () => { openPill().props.onPress(); });
   expect(input().props.value).toBe('xyz1');
   await act(async () => { tree!.unmount(); });
@@ -204,5 +219,18 @@ test('switching fields while the dialog is open adopts the new text and drops qu
   expect(input().props.value).toBe('xyz');
   await act(async () => { release(); });
   expect(NativeAppleTV.sendText).toHaveBeenCalledTimes(1);
+  await act(async () => { tree!.unmount(); });
+});
+
+test('a new session forgets what was typed in the old one', async () => {
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<TextEntryPrompt roku rokuSessionId="session-a" />); });
+  await act(async () => { tree!.root.findAll(n => n.props.accessibilityLabel === 'Type on TV' && typeof n.props.onPress === 'function')[0].props.onPress(); });
+  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.onChangeText('secret'); });
+  await act(async () => { tree!.update(<TextEntryPrompt roku rokuSessionId="session-b" />); });
+  expect(isOpen(tree!)).toBe(false);
+  await act(async () => { tree!.root.findAll(n => n.props.accessibilityLabel === 'Type on TV' && typeof n.props.onPress === 'function')[0].props.onPress(); });
+  await act(async () => { tree!.root.findByProps({ accessibilityLabel: 'Text to send to TV' }).props.onChangeText('x'); });
+  expect(NativeAppleTV.sendRokuEdit).toHaveBeenLastCalledWith('session-b', 0, 'x');
   await act(async () => { tree!.unmount(); });
 });

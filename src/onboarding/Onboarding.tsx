@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Linking, Platform, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BackHandler, Linking, Platform, StyleSheet, View } from 'react-native';
+import { useAdaptiveLayout } from '../adaptive/useAdaptiveLayout';
 import { setAnalyticsEnabled } from '../analytics/analytics';
-import { COLORS } from '../animations/constants';
 import { markNotificationsAnswered } from '../appletv/PlaybackActivityPermission';
 import { requestPermission } from '../appletv/permissions';
-import { PressableScale } from '../components/PressableScale';
-import { Checkmark } from '../settings/SettingsParts';
-import { Button, Explainer } from './Explainer';
+import { useStyles, type Colors } from '../theme/theme';
+import { Button } from '../ui/Button';
+import { Icon, type IconName } from '../ui/Icon';
+import { Text } from '../ui/Text';
+import { Explainer } from './Explainer';
 import { PRIVACY_URL, TERMS_URL } from './links';
 import { completeOnboarding } from './state';
 
@@ -20,15 +21,14 @@ function stepsFor(flow: 'full' | 'analytics'): Step[] {
   return prompts ? ['welcome', 'nearby', 'notifications', 'analytics'] : ['welcome', 'analytics'];
 }
 
-const CHOICES = [
-  { share: false, label: "Don't share" },
-  { share: true, label: 'Share analytics and crash reports' },
-];
+const SHARED = ['Crashes and errors', 'A few actions, like the type of device you connect to'];
+const KEPT = ['No device names or addresses', 'Nothing you type or watch'];
 
 export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDone: () => void }) {
+  const styles = useStyles(makeStyles);
+  const { main } = useAdaptiveLayout();
   const [steps] = useState(() => stepsFor(flow));
   const [index, setIndex] = useState(0);
-  const [share, setShare] = useState(false);
   const busy = useRef(false);
   const step = steps[index];
 
@@ -57,69 +57,100 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
     }
   };
 
-  const finish = () => {
+  const skip = () => {
+    if (busy.current) return;
+    if (step === 'notifications') markNotificationsAnswered();
+    next();
+  };
+
+  const finish = (share: boolean) => {
     setAnalyticsEnabled(share);
     completeOnboarding();
     onDone();
   };
 
+  const circle = (icon: IconName) => (
+    <View style={[styles.circle, styles.circleLarge]}><Icon name={icon} size={68} color="onPrimaryContainer" /></View>
+  );
+
+  if (step === 'welcome') {
+    // The three circles are 336dp wide at full size.
+    const scale = Math.min(1, (main.width - 48) / 336);
+    const round = (icon: IconName, size: number, iconSize: number, accent?: boolean) => (
+      <View style={[styles.circle, !accent && styles.circlePlain, { width: size * scale, height: size * scale, borderRadius: (size * scale) / 2 }]}>
+        <Icon name={icon} size={iconSize * scale} color={accent ? 'onPrimaryContainer' : 'onSurface'} />
+      </View>
+    );
+    return (
+      <Explainer
+        step={step}
+        title="TV Remote"
+        body="Control the TVs and speakers on your Wi-Fi."
+        art={<View style={styles.trio}>{round('tv', 88, 40)}{round('settings_remote', 132, 60, true)}{round('speaker', 88, 40)}</View>}
+      >
+        <Button label="Get started" kind="filled" onPress={next} />
+      </Explainer>
+    );
+  }
+  if (step === 'nearby') {
+    return (
+      <Explainer step={step} title="Find your TVs" body="Android asks before an app can look for devices on your Wi-Fi." art={circle('wifi_find')}>
+        <Button label="Allow" kind="filled" onPress={() => void ask('nearby')} />
+        <Button label="Not now" onPress={skip} />
+      </Explainer>
+    );
+  }
+  if (step === 'notifications') {
+    return (
+      <Explainer
+        step={step}
+        title="Control from the lock screen"
+        body="Notifications show playback buttons while something is playing. They also tell you about app updates."
+        art={circle('notifications')}
+      >
+        <Button label="Allow" kind="filled" onPress={() => void ask('notifications')} />
+        <Button label="Not now" onPress={skip} />
+      </Explainer>
+    );
+  }
   return (
-    <SafeAreaView style={styles.root}>
-      {step === 'welcome' && (
-        <Explainer title="TV Remote" body="Control the TVs and speakers on your Wi-Fi from your phone.">
-          <Button label="Continue" onPress={next} />
-        </Explainer>
-      )}
-      {step === 'nearby' && (
-        <Explainer
-          title="Find your devices"
-          body="To find TVs and speakers on your Wi-Fi, Android needs you to allow access to nearby devices."
-        >
-          <Button label="Allow nearby devices" onPress={() => void ask('nearby')} />
-        </Explainer>
-      )}
-      {step === 'notifications' && (
-        <Explainer
-          title="Notifications"
-          body="Optional. They show playback controls while something is playing and tell you about new app versions."
-        >
-          <Button label="Allow notifications" onPress={() => void ask('notifications')} />
-          <Button label="Not now" plain onPress={() => { markNotificationsAnswered(); next(); }} />
-        </Explainer>
-      )}
-      {step === 'analytics' && (
-        <Explainer
-          title="Share analytics?"
-          body="If you share, PostHog receives crashes, errors and a few actions (such as the type of device you connect to) with a random ID, the app version and the Android version. Device names and network addresses are removed. You can change this in Settings."
-        >
-          <View style={styles.choices} accessibilityRole="radiogroup">
-            {CHOICES.map(choice => (
-              <PressableScale
-                key={choice.label}
-                accessibilityLabel={choice.label}
-                accessibilityRole="radio"
-                selected={share === choice.share}
-                onPress={() => setShare(choice.share)}
-                style={styles.choice}
-              >
-                <Text style={styles.choiceLabel}>{choice.label}</Text>
-                <View style={styles.check}>{share === choice.share ? <Checkmark /> : null}</View>
-              </PressableScale>
-            ))}
-          </View>
-          <Button label="Continue" onPress={finish} />
-          <Button label="PostHog privacy policy" plain onPress={() => void Linking.openURL(PRIVACY_URL)} />
-          <Button label="PostHog terms" plain onPress={() => void Linking.openURL(TERMS_URL)} />
-        </Explainer>
-      )}
-    </SafeAreaView>
+    <Explainer
+      step={step}
+      title="Share usage and crashes?"
+      body="It helps fix bugs. If you share, PostHog receives this with a random ID, the app version and the Android version. Device names and network addresses are removed. You can change this in Settings."
+      art={
+        <View style={styles.sees}>
+          {SHARED.map(line => (
+            <View key={line} style={styles.see}><Icon name="check" color="primary" /><Text style={styles.line}>{line}</Text></View>
+          ))}
+          {KEPT.map(line => (
+            <View key={line} style={styles.see}><Icon name="close" color="onSurfaceVariant" /><Text style={styles.line}>{line}</Text></View>
+          ))}
+        </View>
+      }
+    >
+      {/* Neither answer is preselected or louder than the other. */}
+      <View style={styles.pair}>
+        <Button label="Don't share" onPress={() => finish(false)} style={styles.half} />
+        <Button label="Share" onPress={() => finish(true)} style={styles.half} />
+      </View>
+      <View style={styles.links}>
+        <Button label="Privacy policy" kind="text" small accessibilityLabel="PostHog privacy policy" onPress={() => void Linking.openURL(PRIVACY_URL)} />
+        <Button label="Terms" kind="text" small accessibilityLabel="PostHog terms" onPress={() => void Linking.openURL(TERMS_URL)} />
+      </View>
+    </Explainer>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.background },
-  choices: { borderRadius: 12, backgroundColor: COLORS.cardFill, overflow: 'hidden' },
-  choice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 56, paddingVertical: 12, paddingHorizontal: 16 },
-  choiceLabel: { flex: 1, color: COLORS.icon, fontSize: 16 },
-  check: { width: 20 },
+const makeStyles = (c: Colors) => StyleSheet.create({
+  trio: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  circle: { alignItems: 'center', justifyContent: 'center', backgroundColor: c.primaryContainer },
+  circlePlain: { backgroundColor: c.surfaceContainerHigh },
+  circleLarge: { width: 148, height: 148, borderRadius: 74 },
+  sees: { alignSelf: 'stretch', paddingHorizontal: 20, gap: 18 },
+  see: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  line: { flex: 1 },
+  pair: { flexDirection: 'row', gap: 8 },
+  half: { flex: 1 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
 });

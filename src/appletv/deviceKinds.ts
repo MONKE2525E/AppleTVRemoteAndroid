@@ -82,16 +82,3 @@ export function failureMessage(code: FailureCode | string | undefined, device: A
   if (code === 'ROKU_CONTROL_LIMITED') return 'Your Roku only allows limited control from phones.';
   return plainMessage(error, unreachable);
 }
-
-/** Maps native transfer failures (see README "AirPlay targets") to a sentence a person can act on. */
-export function transferErrorMessage(error: unknown): string {
-  const code = errorCode(error);
-  if (code === 'TRANSFER_UNSUPPORTED') return "Moving playback to another device isn't available yet.";
-  if (code === 'UNKNOWN_TARGET') return "That device isn't available anymore. Try again in a moment.";
-  if (code === 'TARGET_UNSUPPORTED') return "This app can't control that device yet.";
-  if (code === 'TARGET_UID_UNAVAILABLE') return "That device didn't say how to route audio to it.";
-  if (code === 'MRP_NOT_CONNECTED') return 'Turn on playback details for this device first (Settings).';
-  if (code === 'ROUTING_TIMEOUT') return "The device didn't confirm the move. Check that it's on and nearby.";
-  if (code === 'ROUTING_FAILED') return 'The device refused to take over playback.';
-  return plainMessage(error, 'Could not move playback. Try again.');
-}

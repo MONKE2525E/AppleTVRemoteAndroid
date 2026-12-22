@@ -14,6 +14,8 @@ export interface Spec extends TurboModule {
   openLiveUpdateSettings(): void;
   getPreference(key: string): Promise<string | null>;
   setPreference(key: string, value: string): void;
+  /** Material You shades by palette, or null below Android 12. See src/theme/wallpaper.ts. */
+  getWallpaperPalettes(): Promise<Object | null>;
   /** Deletes stored analytics IDs, queues and crash records. */
   clearAnalyticsData(): Promise<void>;
   /** Records uncaught Java and Kotlin exceptions while enabled. */

@@ -7,6 +7,8 @@ import dev.atvremote.protocol.hap.PairSetupSession
 import dev.atvremote.protocol.hap.TlvValue
 import dev.atvremote.protocol.mrp.MrpControl
 import dev.atvremote.protocol.mrp.Protobuf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -52,5 +54,21 @@ class TransientAndControlTest {
         assertEquals(1L, route.varint(1))
         assertEquals("target-uid", route.string(4))
         assertEquals("target-uid", route.string(7))
+    }
+
+    @Test fun speakerVolumeIsReportedWhenItChanges() {
+        val session = Ap2Session("speaker.invalid", null, CoroutineScope(Job()))
+        val heard = mutableListOf<Double>()
+        session.onVolume = { heard.add(it) }
+        fun receive(type: Long, field: Int, body: Protobuf.Builder) =
+            session.handleProtobuf(Protobuf.decode(Protobuf.Builder().varint(1, type).message(field, body).build()))
+        // The speaker says who it is, answers the volume request, then reports changes made elsewhere.
+        receive(15, 20, Protobuf.Builder().string(19, "speaker"))
+        receive(50, 54, Protobuf.Builder().float(1, 0.25f))
+        receive(52, 56, Protobuf.Builder().float(1, 0.25f).string(3, "speaker"))
+        receive(52, 56, Protobuf.Builder().float(1, 0.5f).string(3, "speaker"))
+        receive(52, 56, Protobuf.Builder().float(1, 0.75f).string(3, "another speaker"))
+        assertEquals(listOf(0.25, 0.5), heard)
+        assertEquals(0.5, session.volume)
     }
 }

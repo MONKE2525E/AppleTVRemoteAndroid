@@ -8,7 +8,7 @@ jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: unknown }) => children,
 }));
 jest.mock('posthog-react-native', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../src/remote/RemoteScreen', () => ({ RemoteScreen: () => 'remote-screen' }));
+jest.mock('../src/shell/Shell', () => ({ Shell: () => 'remote-screen' }));
 
 // React is re-required after every module reset so there is only one copy.
 let React: typeof ReactModule;
@@ -34,7 +34,7 @@ async function launch(stored: Record<string, string> = {}, updated = false) {
 
 const text = (tree: RendererModule.ReactTestRenderer) => JSON.stringify(tree.toJSON());
 const press = async (tree: RendererModule.ReactTestRenderer, label: string) => {
-  const button = tree.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0];
+  const button = tree.root.findAll(node => node.props?.accessibilityLabel === label && typeof node.props.onPress === 'function')[0];
   await act(async () => { button.props.onPress(); });
 };
 
@@ -60,37 +60,58 @@ test('a new install explains before each prompt, and denying does not block', as
   const tree = await launch();
   expect(text(tree)).not.toContain('remote-screen');
   expect(request).not.toHaveBeenCalled();
-  await press(tree, 'Continue');
-  expect(text(tree)).toContain('Find your devices');
+  await press(tree, 'Get started');
+  expect(text(tree)).toContain('Find your TVs');
   expect(request).not.toHaveBeenCalled();
-  await press(tree, 'Allow nearby devices');
+  await press(tree, 'Allow');
   expect(request).toHaveBeenCalledTimes(1);
-  expect(text(tree)).toContain('Optional.');
+  expect(text(tree)).toContain('Control from the lock screen');
   await press(tree, 'Not now');
   expect(prefs.playback_notification_requested).toBe('true');
-  expect(text(tree)).toContain('Share analytics?');
+  expect(text(tree)).toContain('Share usage and crashes?');
   await act(async () => { back!(); });
-  expect(text(tree)).toContain('Optional.');
+  expect(text(tree)).toContain('Control from the lock screen');
   expect(prefs.analyticsConsent).toBeUndefined();
   await press(tree, 'Not now');
-  // Off is preselected.
-  await press(tree, 'Continue');
+  await press(tree, "Don't share");
   expect(prefs.analyticsConsent).toBe('denied');
   expect(prefs.onboarding).toBe('done');
   expect(text(tree)).toContain('remote-screen');
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test('skipping nearby devices asks nothing and carries on', async () => {
+  const tree = await launch();
+  await press(tree, 'Get started');
+  await press(tree, 'Not now');
+  expect(text(tree)).toContain('Control from the lock screen');
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('both analytics answers are equal and nothing is preselected', async () => {
+  const tree = await launch({}, true);
+  // The kind decides the colour; neither answer may stand out.
+  const answers = ["Don't share", 'Share'].map(label => tree.root.find(node => node.props.label === label));
+  expect(answers.map(node => node.props.kind)).toEqual([undefined, undefined]);
+  expect(tree.root.findAll(node => node.props.selected === true || node.props.checked === true)).toHaveLength(0);
+  const shown = text(tree);
+  for (const words of ['PostHog', 'random ID', 'app version', 'Android version', 'network addresses are removed', 'change this in Settings']) {
+    expect(shown).toContain(words);
+  }
+  expect(shown).toContain('Privacy policy');
+  expect(shown).toContain('Terms');
+  expect(prefs.analyticsConsent).toBeUndefined();
+});
+
 test('choosing to share records consent', async () => {
   const tree = await launch({}, true);
-  await press(tree, 'Share analytics and crash reports');
-  await press(tree, 'Continue');
+  await press(tree, 'Share');
   expect(prefs.analyticsConsent).toBe('granted');
 });
 
 test('an updated install is only asked about analytics, and back answers nothing', async () => {
   const tree = await launch({ analyticsOptOut: '0' }, true);
-  expect(text(tree)).toContain('Share analytics?');
+  expect(text(tree)).toContain('Share usage and crashes?');
   expect(back).toBeUndefined();
   expect(prefs.analyticsConsent).toBeUndefined();
   expect(prefs.onboarding).toBeUndefined();
@@ -114,8 +135,8 @@ test('below Android 13 there are no permission steps', async () => {
   const RN = require('react-native') as { Platform: typeof Platform };
   jest.spyOn(RN.Platform, 'Version', 'get').mockReturnValue(32);
   const tree = await launch();
-  await press(tree, 'Continue');
-  expect(text(tree)).toContain('Share analytics?');
+  await press(tree, 'Get started');
+  expect(text(tree)).toContain('Share usage and crashes?');
 });
 
 test('playback explains itself before Android asks, and not again after an answer', async () => {

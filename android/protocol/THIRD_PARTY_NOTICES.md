@@ -81,6 +81,26 @@ device and do not imply endorsement.
 
 ---
 
+## Material Symbols
+
+Source: https://github.com/google/material-design-icons
+
+The icons in `src/ui/materialSymbols.ts` are copied from Material Symbols
+Rounded, which is licensed under the Apache License 2.0.
+
+## Google Sans Flex
+
+Source: https://github.com/googlefonts/googlesans-flex
+
+Copyright 2015 The Google Sans Flex Authors
+(https://github.com/googlefonts/googlesans-flex)
+
+The fonts in `android/app/src/main/assets/fonts` are static cuts of Google Sans
+Flex, licensed under the SIL Open Font License 1.1. The licence ships beside
+them in `OFL.txt`.
+
+---
+
 ## Runtime dependencies
 
 | Component | Licence |

@@ -77,6 +77,21 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
         prefs.edit().putString(key, value).apply()
     }
 
+    override fun getWallpaperPalettes(promise: Promise) {
+        if (Build.VERSION.SDK_INT < 31) return promise.resolve(null)
+        val context = reactApplicationContext
+        val shades = listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)
+        promise.resolve(Arguments.createMap().apply {
+            for (palette in listOf("accent1", "accent2", "neutral1")) putMap(palette, Arguments.createMap().apply {
+                for (shade in shades) {
+                    // Resource names are stable public API: android.R.color.system_accent1_200 and so on.
+                    val id = context.resources.getIdentifier("system_${palette}_$shade", "color", "android")
+                    if (id != 0) putString(shade.toString(), "#%06x".format(context.getColor(id) and 0xffffff))
+                }
+            })
+        })
+    }
+
     override fun clearAnalyticsData(promise: Promise) {
         runCatching { AnalyticsData.clear(reactApplicationContext, prefs) }
             .onSuccess { promise.resolve(null) }

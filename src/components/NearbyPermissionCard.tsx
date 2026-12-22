@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
-import { COLORS } from '../animations/constants';
+import { AppState, StyleSheet, View } from 'react-native';
 import { getPermissionStatus, requestPermission, type PermissionStatus } from '../appletv/permissions';
-import { PressableScale } from './PressableScale';
+import { useStyles, type Colors } from '../theme/theme';
+import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { Text } from '../ui/Text';
 
 /** Shown in a picker while nearby-devices access is off. Nothing prompts until Allow is pressed. */
 export function NearbyPermissionCard({ onGranted }: { onGranted: () => void }) {
+  const styles = useStyles(makeStyles);
   const [status, setStatus] = useState<PermissionStatus | null>(null);
   const previous = useRef<PermissionStatus | null>(null);
   const granted = useRef(onGranted);
@@ -32,29 +35,20 @@ export function NearbyPermissionCard({ onGranted }: { onGranted: () => void }) {
   if (status !== 'denied') return null;
   return (
     <View style={styles.card}>
+      <Icon name="wifi_find" color="onSurfaceVariant" />
       <Text style={styles.text}>Allow nearby devices to find your TV.</Text>
-      <PressableScale
+      <Button
+        label="Allow"
         accessibilityLabel="Allow nearby devices"
-        style={styles.allow}
+        kind="filled"
+        small
         onPress={async () => apply(await requestPermission('nearby'))}
-      >
-        <Text style={styles.allowLabel}>Allow</Text>
-      </PressableScale>
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    width: '100%',
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: COLORS.controlFill,
-  },
-  text: { flex: 1, color: COLORS.icon, fontSize: 14 },
-  allow: { backgroundColor: COLORS.icon, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 18 },
-  allowLabel: { color: COLORS.background, fontSize: 14, fontWeight: '600' },
+const makeStyles = (c: Colors) => StyleSheet.create({
+  card: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 16, marginTop: 24, padding: 16, borderRadius: 20, backgroundColor: c.well },
+  text: { flex: 1 },
 });

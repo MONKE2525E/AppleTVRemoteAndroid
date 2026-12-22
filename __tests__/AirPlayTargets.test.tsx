@@ -1,13 +1,11 @@
 import { displayKind, kindLabel } from '../src/appletv/deviceKinds';
-import { deviceSections } from '../src/components/DevicePicker';
+import { deviceSections } from '../src/devices/deviceSections';
 import Renderer, { act } from 'react-test-renderer';
-import { deviceKind, isAirPlayTarget, isControllable, transferErrorMessage } from '../src/appletv/deviceKinds';
+import { deviceKind, isAirPlayTarget, isControllable } from '../src/appletv/deviceKinds';
 import { loadCachedApps, saveCachedApps } from '../src/appletv/iconCache';
-import { appleTV } from '../src/appletv/client';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
-import { DevicePicker } from '../src/components/DevicePicker';
-import { TransferSheet } from '../src/components/TransferSheet';
+import { AddDevicePanel } from '../src/devices/AddDevicePanel';
 import NativeAppSettings from '../src/specs/NativeAppSettings';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -30,39 +28,16 @@ test('device kind falls back to the model for older native builds', () => {
   expect(isAirPlayTarget(tv)).toBe(false);
 });
 
-test('transfer failures map to readable messages', () => {
-  expect(transferErrorMessage({ code: 'TRANSFER_UNSUPPORTED' })).toMatch(/isn't available yet/);
-  expect(transferErrorMessage({ code: 'UNKNOWN_TARGET' })).toMatch(/isn't available anymore/);
-  expect(transferErrorMessage({ code: 'ROUTING_TIMEOUT' })).toMatch(/didn't confirm/);
-  expect(transferErrorMessage(new Error('The speaker is busy.'))).toBe('The speaker is busy.');
-  expect(transferErrorMessage(new Error('connect ECONNREFUSED 10.0.0.2'))).toBe('Could not move playback. Try again.');
-});
-
 test('display-only devices are listed and marked as not supported', async () => {
+  appleTVStore.setDiscovered([homepod]);
   let tree!: Renderer.ReactTestRenderer;
-  await act(async () => { tree = Renderer.create(<DevicePicker devices={[homepod]} onPick={jest.fn()} />); });
+  await act(async () => { tree = Renderer.create(<AddDevicePanel onDone={jest.fn()} />); });
   const json = JSON.stringify(tree.toJSON());
   expect(json).toContain('Kitchen HomePod');
-  expect(json).toContain('Not supported yet');
+  expect(json).toContain('Not supported');
+  expect(tree.root.findAll(n => String(n.props.accessibilityLabel).startsWith('Kitchen HomePod') && typeof n.props.onPress === 'function')).toHaveLength(0);
   await act(async () => { tree.unmount(); });
-});
-
-test('the transfer sheet lists other devices and shows the native error inline', async () => {
-  appleTVStore.setDevices([tv]);
-  appleTVStore.setDiscovered([homepod]);
-  appleTVStore.setConnection({ state: 'connected', device: tv, airplayPaired: true });
-  const transfer = jest.spyOn(appleTV, 'transferPlayback').mockRejectedValue(Object.assign(new Error('x'), { code: 'TRANSFER_UNSUPPORTED' }));
-  let tree!: Renderer.ReactTestRenderer;
-  await act(async () => { tree = Renderer.create(<TransferSheet visible onClose={jest.fn()} />); });
-  expect(tree.root.findAllByProps({ accessibilityLabel: 'Play on Living Room' })).toHaveLength(0);
-  const row = tree.root.findAll(n => n.props.accessibilityLabel === 'Play on Kitchen HomePod' && typeof n.props.onPress === 'function')[0];
-  await act(async () => { await row.props.onPress(); });
-  expect(transfer).toHaveBeenCalledWith('hp');
-  expect(JSON.stringify(tree.toJSON())).toContain("Moving playback to another device isn't available yet.");
-  await act(async () => { tree.unmount(); });
-  appleTVStore.setDevices([]);
   appleTVStore.setDiscovered([]);
-  appleTVStore.setConnection({ state: 'disconnected' });
 });
 
 test('the app list for a TV round-trips through persistent storage', async () => {

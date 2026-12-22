@@ -11,6 +11,7 @@ export default {
   openLiveUpdateSettings: jest.fn(),
   getPreference: jest.fn(async (_key: string): Promise<string | null> => null),
   setPreference: jest.fn(),
+  getWallpaperPalettes: jest.fn(async (): Promise<object | null> => null),
   clearAnalyticsData: jest.fn(async () => {}),
   setCrashCapture: jest.fn(),
   takePendingCrash: jest.fn(async (): Promise<string | null> => null),

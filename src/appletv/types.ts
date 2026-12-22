@@ -50,6 +50,8 @@ export interface PlaybackInfo {
   playbackState: PlaybackState;
   duration: number | null;
   elapsedTime: number | null;
+  /** When this reached the app, by Date.now(). Set by the store. */
+  receivedAt?: number;
 }
 
 export interface CapabilitiesInfo {
@@ -106,6 +108,8 @@ export type RemoteButton =
   | 'HOME'
   | 'TV'
   | 'REWIND'
+  | 'NEXT'
+  | 'PREVIOUS'
   | 'FAST_FORWARD'
   | 'PLAY_PAUSE'
   | 'VOLUME_UP'

@@ -1,86 +1,86 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { track } from '../analytics/analytics';
 import NativeAppSettings from '../specs/NativeAppSettings';
+import { SCHEMES } from '../theme/schemes';
+
+/** A small persisted choice. Reads are synchronous and return the default until the stored value loads. */
+function createPreference<T extends string>(key: string, options: readonly T[], initial: T) {
+  let value = initial;
+  let loaded: Promise<void> | undefined;
+  const listeners = new Set<() => void>();
+  const apply = (next: T) => {
+    if (next === value) return;
+    value = next;
+    listeners.forEach(listener => listener());
+  };
+  let chosen = false;
+  const load = () => {
+    loaded ??= NativeAppSettings.getPreference(key).then(
+      // A choice made while the stored one was loading wins.
+      stored => { if (!chosen && options.includes(stored as T)) apply(stored as T); },
+      () => {},
+    );
+    return loaded;
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    void load();
+    return () => { listeners.delete(listener); };
+  };
+  const get = () => value;
+  return {
+    get,
+    load,
+    set: (next: T) => {
+      chosen = true;
+      NativeAppSettings.setPreference(key, next);
+      apply(next);
+    },
+    use: () => useSyncExternalStore(subscribe, get),
+  };
+}
 
 export type InputMode = 'swipe' | 'buttons';
-
-const INPUT_MODE_KEY = 'inputMode';
-const listeners = new Set<(mode: InputMode) => void>();
-let inputMode: InputMode = 'swipe';
-let loaded: Promise<void> | undefined;
-
-function load(): Promise<void> {
-  loaded ??= NativeAppSettings.getPreference(INPUT_MODE_KEY).then(
-    stored => {
-      if (stored === 'swipe' || stored === 'buttons') setMode(stored, false);
-    },
-    () => {},
-  );
-  return loaded;
-}
-
-function setMode(mode: InputMode, persist: boolean) {
-  if (mode === inputMode && !persist) return;
-  inputMode = mode;
-  if (persist) NativeAppSettings.setPreference(INPUT_MODE_KEY, mode);
-  listeners.forEach(listener => listener(mode));
-}
-
+const inputMode = createPreference<InputMode>('inputMode', ['swipe', 'buttons'], 'swipe');
+export const useInputMode = inputMode.use;
 export function setInputMode(mode: InputMode) {
-  setMode(mode, true);
+  inputMode.set(mode);
   track('input_mode_changed', { mode });
 }
 
-export function useInputMode(): InputMode {
-  const [mode, setLocal] = useState(inputMode);
-  useEffect(() => {
-    listeners.add(setLocal);
-    setLocal(inputMode);
-    void load();
-    return () => { listeners.delete(setLocal); };
-  }, []);
-  return mode;
-}
-
-const HAPTICS_KEY = 'haptics';
-const hapticsListeners = new Set<(enabled: boolean) => void>();
-let hapticsEnabled = true;
-let hapticsLoaded: Promise<void> | undefined;
-
-function loadHaptics(): Promise<void> {
-  hapticsLoaded ??= NativeAppSettings.getPreference(HAPTICS_KEY).then(
-    stored => {
-      if (stored === 'off') applyHaptics(false, false);
-    },
-    () => {},
-  );
-  return hapticsLoaded;
-}
-
-function applyHaptics(enabled: boolean, persist: boolean) {
-  hapticsEnabled = enabled;
-  if (persist) NativeAppSettings.setPreference(HAPTICS_KEY, enabled ? 'on' : 'off');
-  hapticsListeners.forEach(listener => listener(enabled));
-}
-
+const haptics = createPreference<'on' | 'off'>('haptics', ['on', 'off'], 'on');
 /** Read on every press, so the stored choice is loaded lazily on first use. */
 export function isHapticsEnabled(): boolean {
-  void loadHaptics();
-  return hapticsEnabled;
+  void haptics.load();
+  return haptics.get() === 'on';
 }
-
 export function setHapticsEnabled(enabled: boolean) {
-  applyHaptics(enabled, true);
+  haptics.set(enabled ? 'on' : 'off');
   track('haptics_changed', { enabled });
 }
+export const useHapticsEnabled = () => haptics.use() === 'on';
 
-export function useHapticsEnabled(): boolean {
-  const [enabled, setLocal] = useState(hapticsEnabled);
-  useEffect(() => {
-    hapticsListeners.add(setLocal);
-    setLocal(hapticsEnabled);
-    void loadHaptics();
-    return () => { hapticsListeners.delete(setLocal); };
-  }, []);
-  return enabled;
-}
+export type ThemeMode = 'dark' | 'light';
+const themeMode = createPreference<ThemeMode>('themeMode', ['dark', 'light'], 'dark');
+export const useThemeMode = themeMode.use;
+export const setThemeMode = themeMode.set;
+
+export type SchemeName = keyof typeof SCHEMES;
+export const SCHEME_NAMES = Object.keys(SCHEMES) as SchemeName[];
+const colorScheme = createPreference<SchemeName>('colorScheme', SCHEME_NAMES, 'blue');
+export const useSchemeName = colorScheme.use;
+export const setSchemeName = colorScheme.set;
+
+const wallpaper = createPreference<'on' | 'off'>('matchWallpaper', ['on', 'off'], 'off');
+export const useMatchWallpaper = () => wallpaper.use() === 'on';
+export const setMatchWallpaper = (on: boolean) => wallpaper.set(on ? 'on' : 'off');
+
+/** Which side of a wide screen the remote's buttons sit on. */
+export type RemoteSide = 'left' | 'right';
+const remoteSide = createPreference<RemoteSide>('remoteSide', ['left', 'right'], 'right');
+export const useRemoteSide = remoteSide.use;
+export const setRemoteSide = remoteSide.set;
+
+/** Colours are read before the first frame so the app never flashes the default ones. */
+export const loadThemePreferences = () =>
+  Promise.all([themeMode.load(), colorScheme.load(), wallpaper.load(), remoteSide.load()]).then(() => {});
