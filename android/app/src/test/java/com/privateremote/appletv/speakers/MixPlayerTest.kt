@@ -104,6 +104,16 @@ class MixPlayerTest {
         assertEquals(listOf(MixEnd.LOST), ends)
     }
 
+    @Test fun doesNotCallASpeakerThatWantsACodeLost() = runTest {
+        player(mix(speaker("1")))
+        output.set("1", SpeakerState.Locked)
+        advanceTimeBy(59_000)
+        assertEquals(emptyList<MixEnd>(), ends)
+        advanceTimeBy(2_000)
+        assertEquals(listOf(MixEnd.LOCKED), ends)
+        assertEquals(0, searches)
+    }
+
     @Test fun endsAtOnceWhenEverySpeakerWasTaken() = runTest {
         player(mix(speaker("1"), speaker("2")))
         output.set("1", SpeakerState.Taken)

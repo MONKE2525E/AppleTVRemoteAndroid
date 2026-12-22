@@ -6,7 +6,10 @@ import dev.atvremote.protocol.crypto.Srp
 import dev.atvremote.protocol.opack.Opack
 import java.util.UUID
 
-class HapException(message: String, val error: HapError? = null) : Exception(message)
+open class HapException(message: String, val error: HapError? = null) : Exception(message)
+
+/** The device wants to be paired with a code first. */
+class HapCodeRequiredException(message: String) : HapException(message)
 
 /**
  * Transport-agnostic HAP pair-setup and pair-verify.

@@ -14,6 +14,7 @@ data class MixSpeaker(
     val volume: Double,
     val hasScreen: Boolean = false,
     val airPlay2: Boolean = true,
+    val appleTv: Boolean = false,
 ) {
     /** The same speaker where discovery last saw it. Addresses change, and so do the ports of Google Home's groups. */
     fun at(device: AppleTvDevice) = copy(address = device.address, port = audioPort(device.kind, device.port, device.airplayPort))
@@ -22,6 +23,9 @@ data class MixSpeaker(
 /** Where the phone's sound goes. Every speaker in it uses the same system, because two systems can't be kept in time. */
 data class Mix(val id: String, val name: String, val system: SpeakerSystem, val volume: Double, val speakers: List<MixSpeaker>) {
     fun level(speaker: String): Double = volume * (speakers.firstOrNull { it.id == speaker }?.volume ?: 0.0)
+
+    /** Played by an Apple TV's own player. It reaches HomePods used as TV speakers, but can't be kept in time with others. */
+    val onTvPlayer: Boolean get() = system == SpeakerSystem.AIRPLAY && speakers.singleOrNull()?.appleTv == true
 
     fun withVolume(level: Double) = copy(volume = level.coerceIn(0.0, 1.0))
 
@@ -50,6 +54,7 @@ fun ReadableMap.toMix(): Mix {
                 volume = speaker.getDouble("volume"),
                 hasScreen = speaker.getBoolean("hasScreen"),
                 airPlay2 = speaker.getBoolean("airPlay2"),
+                appleTv = speaker.getBoolean("appleTv"),
             )
         },
     )

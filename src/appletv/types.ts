@@ -16,6 +16,8 @@ export interface AppleTVDeviceInfo {
   airplayPort?: number;
   /** False when it only speaks the original AirPlay. */
   airPlay2?: boolean;
+  /** The Apple TV this HomePod is a home theater speaker of. It only takes sound through it. */
+  playsThrough?: string | null;
   /** Whether this phone holds credentials for it, so it can connect without a PIN. */
   paired?: boolean;
 }

@@ -292,8 +292,8 @@ require hardware verification.
 ## Phone audio
 
 **Devices > Phone audio** plays whatever the phone is playing on an AirPlay or Cast
-speaker or TV. It needs Android 10. Speakers are up to 2 seconds behind the phone, so
-it suits music and not video.
+speaker or TV. It needs Android 10. Speakers are up to 2 seconds behind the phone, and
+an Apple TV about 5, so it suits music and not video.
 
 - Android asks for the audio recording permission once and for screen sharing every
   time. Both are its rules for playback capture. The app records no microphone, makes no
@@ -305,7 +305,15 @@ it suits music and not video.
   and Stop. Stopping also pauses the music, so it doesn't carry on out loud.
 - An app can refuse to share its sound. Android then hands over silence without saying
   so. After 4 seconds of silence while something is playing, the app says that this is why.
-- An Apple TV has to be paired for playback details first.
+- An Apple TV asks for its AirPlay code the first time. This is a separate code from the
+  one for the remote.
+- An Apple TV that plays alone fetches the sound from the phone with its own player. If
+  HomePods are its speakers it accepts AirPlay's realtime sound and stays silent, and its
+  player is the only way to reach them. That can't be kept in time with other speakers, so
+  such a TV can't join a group. The sound goes over the local network unencrypted, at an
+  address with a random key that only the TV is given and that ends with the playback.
+- HomePods set up as an Apple TV's home theater speakers can't be picked. Their traffic
+  goes through the Apple TV and is too slow to play directly. Choose the Apple TV instead.
 
 ### Speaker groups
 

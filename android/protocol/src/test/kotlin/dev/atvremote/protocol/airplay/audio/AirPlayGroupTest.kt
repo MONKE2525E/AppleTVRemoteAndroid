@@ -110,6 +110,35 @@ class AirPlayGroupTest {
         assertEquals(setOf("a", "off"), group.states.value.keys)
     }
 
+    @Test fun aSlowSpeakerGetsTimeAndIsToldFromOneThatIsGone() = runBlocking {
+        val late = speaker().apply { setupTakes = 6_000 }
+        val stuck = speaker().apply { setupTakes = 60_000 }
+        group.start()
+        group.add(late.target("late"), 1.0)
+        group.add(stuck.target("stuck"), 1.0)
+        waitFor("late") { it is SpeakerState.Playing }
+        withTimeout(15_000) { group.states.first { (it["stuck"] as? SpeakerState.Lost)?.slow == true } }
+        assertIs<SpeakerState.Playing>(group.states.value["late"])
+    }
+
+    @Test fun aSpeakerThatWantsACodeIsAskedOnlyOnce() = runBlocking {
+        val tv = speaker().apply { wantsCode = true }
+        group.start()
+        group.add(AirPlaySpeaker("tv", "127.0.0.1", tv.port), 1.0)
+        waitFor("tv") { it is SpeakerState.Locked }
+        delay(2_500)
+        assertEquals(1, tv.sessions)
+        assertIs<SpeakerState.Locked>(group.states.value["tv"])
+    }
+
+    @Test fun leavingDoesNotWaitForAStuckSpeaker() = runBlocking {
+        val stuck = speaker().apply { setupTakes = 60_000 }
+        group.start()
+        group.add(stuck.target("stuck"), 1.0)
+        withTimeout(2_000) { while ("SETUP" !in stuck.requests) delay(10) }
+        withTimeout(1_000) { group.remove("stuck") }
+    }
+
     @Test fun missingPacketsAreSentAgain() = runBlocking {
         val a = speaker()
         group.start()
@@ -139,6 +168,8 @@ private class FakeSpeaker {
     val audio: MutableMap<Int, ByteArray> = java.util.Collections.synchronizedMap(LinkedHashMap())
     val resent = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
     @Volatile var sessions = 0
+    @Volatile var setupTakes = 0L
+    @Volatile var wantsCode = false
 
     class Sync(val frame: Int, val nanos: Long) {
         /** Undoes the plan: when frame zero of the RTP count would have been due. */
@@ -176,12 +207,14 @@ private class FakeSpeaker {
             val body = String(input.readNBytes(header("Content-Length")?.toInt() ?: 0))
             val method = head.takeWhile { it != ' ' }.toString()
             requests += method
+            if (method == "SETUP") Thread.sleep(setupTakes)
             if (method == "SET_PARAMETER") volumes += body
+            val status = if (wantsCode && "/pair-setup" in head) "470 Connection Authorization Required" else "200 OK"
             val extra = if (method != "SETUP") "" else {
                 senderControl = Regex("control_port=(\\d+)").find(head)!!.groupValues[1].toInt()
                 "Session: 1\r\nTransport: RTP/AVP/UDP;server_port=${sound.localPort};control_port=${control.localPort}\r\n"
             }
-            client.getOutputStream().write("RTSP/1.0 200 OK\r\nCSeq: ${header("CSeq")}\r\n${extra}Content-Length: 0\r\n\r\n".toByteArray())
+            client.getOutputStream().write("RTSP/1.0 $status\r\nCSeq: ${header("CSeq")}\r\n${extra}Content-Length: 0\r\n\r\n".toByteArray())
         }
     }
 

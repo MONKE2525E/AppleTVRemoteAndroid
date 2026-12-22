@@ -1,6 +1,7 @@
 package dev.atvremote.protocol.airplay
 
 import dev.atvremote.protocol.hap.Credentials
+import dev.atvremote.protocol.hap.HapCodeRequiredException
 import dev.atvremote.protocol.hap.HapException
 import dev.atvremote.protocol.hap.PairSetupSession
 import dev.atvremote.protocol.hap.PairVerifySession
@@ -30,7 +31,8 @@ object AirPlayAuth {
     ): Map<Int, ByteArray> {
         val response = connection.post(path, Tlv8.write(tlv), headers)
         if (!response.isSuccess) {
-            throw HapException("$path returned ${response.code} ${response.message}")
+            val message = "$path returned ${response.code} ${response.message}"
+            throw if (response.code == CODE_REQUIRED) HapCodeRequiredException(message) else HapException(message)
         }
         return Tlv8.read(response.body)
     }
@@ -98,6 +100,9 @@ object AirPlayAuth {
         )
         return session
     }
+
+    /** "Connection Authorization Required", an AirPlay status. */
+    private const val CODE_REQUIRED = 470
 
     const val CONTROL_SALT = "Control-Salt"
     const val CONTROL_WRITE_INFO = "Control-Write-Encryption-Key"

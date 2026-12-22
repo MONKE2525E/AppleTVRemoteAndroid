@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 /**
@@ -49,6 +50,8 @@ class Ap2Session(
     private var activeBundleId: String? = null
     @Volatile var outputDeviceUid: String? = null
         private set
+    /** Where its sound goes, by the names it uses when it reports their volumes. */
+    private val outputs = ConcurrentHashMap<String, Double>()
     /** 0 to 1, as last reported by the receiver. */
     @Volatile var volume: Double? = null
         private set(value) {
@@ -237,7 +240,10 @@ class Ap2Session(
             }
             50 -> message.message(54)?.double(1)?.let { volume = it }
             52 -> message.message(56)?.let { info ->
-                if (info.string(3) == outputDeviceUid) volume = info.double(1)
+                val output = info.string(3)
+                val level = info.double(1)
+                if (output != null && level != null) outputs[output] = level
+                if (output == outputDeviceUid) volume = level
             }
             Mrp.TYPE_SET_STATE -> applySetState(message.message(Mrp.EXT_SET_STATE))
             Mrp.TYPE_UPDATE_CONTENT_ITEM ->
@@ -395,6 +401,13 @@ class Ap2Session(
         val channel = dataChannel ?: throw IllegalStateException("MRP channel is not connected")
         MrpControl(channel::sendProtobuf).setVolume(uid, level)
         requestedVolume = level to System.nanoTime()
+    }
+
+    /** Sets every output it has reported a volume for, such as both HomePods that an Apple TV plays through. */
+    fun setOutputVolume(level: Double) {
+        val channel = dataChannel ?: throw IllegalStateException("MRP channel is not connected")
+        val all = outputs.keys + listOfNotNull(outputDeviceUid)
+        all.forEach { MrpControl(channel::sendProtobuf).setVolume(it, level.coerceIn(0.0, 1.0)) }
     }
 
     /** HomePods ignore volume key presses, so set the next level. Keys are only for receivers that report no level. */

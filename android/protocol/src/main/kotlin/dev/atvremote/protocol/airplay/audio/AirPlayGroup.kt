@@ -1,6 +1,5 @@
 package dev.atvremote.protocol.airplay.audio
 
-import dev.atvremote.protocol.Log
 import dev.atvremote.protocol.audio.AudioClock
 import dev.atvremote.protocol.audio.PcmFeed
 import dev.atvremote.protocol.audio.SpeakerGroup
@@ -40,19 +39,19 @@ class AirPlayGroup(
 
     private val audio = DatagramSocket()
     private val control = DatagramSocket()
-    private val timing = DatagramSocket()
+    private val timing = TimingServer(clock)
     private val history = PacketHistory(HISTORY_PACKETS)
 
     override fun session(target: AirPlaySpeaker): AirPlaySession {
-        val join = {
+        val join = suspend {
             val packet = nextPacket
-            StreamStart(control.localPort, timing.localPort, key, sequence(packet), timeline.rtpTime(firstFrameOf(packet)))
+            StreamStart(control.localPort, timing.port, key, sequence(packet), timeline.rtpTime(firstFrameOf(packet)))
         }
         return if (target.airPlay2) AirPlay2Session(target, join, scope, deviceName) else ClassicSession(target, join)
     }
 
     override fun onStart() {
-        thread("speaker-clock", ::answerTiming)
+        thread("speaker-clock", timing::answer)
         thread("speaker-resend", ::answerResends)
     }
 
@@ -92,14 +91,9 @@ class AirPlayGroup(
         runCatching { socket.send(DatagramPacket(bytes, bytes.size, session.address, port)) }
     }
 
-    private fun answerTiming() = receive(timing) { packet, received ->
-        RtpPackets.timingResponse(packet.data, packet.length, received, clock.now())
-            ?.let { timing.send(DatagramPacket(it, it.size, packet.socketAddress)) }
-    }
-
-    private fun answerResends() = receive(control) { packet, _ ->
-        val (first, count) = RtpPackets.resendRequest(packet.data, packet.length) ?: return@receive
-        val session = sessionAt(packet.address, packet.port) ?: return@receive
+    private fun answerResends() = control.receiveAll { packet ->
+        val (first, count) = RtpPackets.resendRequest(packet.data, packet.length) ?: return@receiveAll
+        val session = sessionAt(packet.address, packet.port) ?: return@receiveAll
         repeat(count.coerceAtMost(HISTORY_PACKETS)) { i ->
             val lost = history.get((first + i) and 0xFFFF, session.encrypted) ?: return@repeat
             val response = RtpPackets.resendResponse(lost)
@@ -110,20 +104,6 @@ class AirPlayGroup(
     private fun sessionAt(address: InetAddress, port: Int): AirPlaySession? {
         val here = sessions.filter { it.address == address }
         return here.firstOrNull { it.controlPort == port } ?: here.firstOrNull()
-    }
-
-    private fun receive(socket: DatagramSocket, handle: (DatagramPacket, Long) -> Unit) {
-        val buffer = ByteArray(256)
-        while (running) {
-            val packet = DatagramPacket(buffer, buffer.size)
-            try {
-                socket.receive(packet)
-                handle(packet, clock.now())
-            } catch (e: Exception) {
-                if (socket.isClosed) return
-                Log.d { "speaker packet ignored: $e" }
-            }
-        }
     }
 
     private companion object {

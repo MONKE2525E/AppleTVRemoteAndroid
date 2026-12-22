@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +33,9 @@ interface SpeakerSession {
     /** Called every two seconds. Throws when the speaker has gone. */
     suspend fun keepAlive()
 
+    /** Ends an [open] that is stuck waiting, for sessions whose waits can't be cancelled. */
+    fun interrupt() = Unit
+
     /** Tells the speaker it is over, then closes. */
     suspend fun stop()
     fun close()
@@ -41,6 +43,12 @@ interface SpeakerSession {
 
 /** Playing was ended at the speaker, or something else was started on it. */
 class SpeakerTakenException : IOException("The speaker was stopped or is playing something else")
+
+/** The speaker has to be paired with a code before it plays. */
+class SpeakerLockedException(cause: Throwable) : IOException("The speaker wants a code first", cause)
+
+/** The speaker answered, then took too long to get ready. */
+class SpeakerSlowException(cause: Throwable) : IOException("The speaker takes too long to answer", cause)
 
 /**
  * Plays one stream of sound on several speakers in time with each other.
@@ -73,6 +81,7 @@ abstract class SpeakerGroup<T : Speaker, S : SpeakerSession>(
     private inner class Member(val target: T, @Volatile var volume: Double) {
         lateinit var job: Job
         @Volatile var session: S? = null
+        @Volatile var opening: S? = null
     }
 
     /** The speakers that are ready for sound. */
@@ -119,7 +128,10 @@ abstract class SpeakerGroup<T : Speaker, S : SpeakerSession>(
 
     suspend fun remove(id: String) {
         val member = members.remove(id) ?: return
-        member.job.cancelAndJoin()
+        member.job.cancel()
+        // Ends a wait for an answer, which cancelling can't.
+        member.opening?.interrupt()
+        member.job.join()
         _states.update { it - id }
     }
 
@@ -140,7 +152,9 @@ abstract class SpeakerGroup<T : Speaker, S : SpeakerSession>(
         while (true) {
             val session = session(member.target)
             try {
+                member.opening = session
                 session.open(member.volume)
+                member.opening = null
                 member.session = session
                 setState(id, SpeakerState.Playing)
                 retry = RETRY_MILLIS
@@ -153,11 +167,13 @@ abstract class SpeakerGroup<T : Speaker, S : SpeakerSession>(
                 withContext(NonCancellable) { session.stop() }
                 throw e
             } catch (e: Exception) {
+                member.opening = null
                 member.session = null
                 session.close()
                 if (e is SpeakerTakenException) return setState(id, SpeakerState.Taken)
+                if (e is SpeakerLockedException) return setState(id, SpeakerState.Locked)
                 Log.d { "speaker lost: $e" }
-                setState(id, SpeakerState.Lost(e.message ?: e.javaClass.simpleName))
+                setState(id, SpeakerState.Lost(e.message ?: e.javaClass.simpleName, slow = e is SpeakerSlowException))
             }
             delay(retry)
             retry = (retry * 2).coerceAtMost(MAX_RETRY_MILLIS)

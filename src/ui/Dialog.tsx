@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { useAdaptiveLayout } from '../adaptive/useAdaptiveLayout';
+import { useKeyboardTop } from '../shell/useKeyboardTop';
 import { useStyles, type Colors } from '../theme/theme';
 import { Icon, type IconName } from './Icon';
 import { POP_IN } from './motion';
@@ -24,11 +25,15 @@ export function Dialog({ visible, onClose, icon, iconColor = 'primary', title, c
   const styles = useStyles(makeStyles);
   const { side, main } = useAdaptiveLayout();
   const area = side ?? main;
+  const keyboardTop = useKeyboardTop();
+  // Ends where the keyboard starts, unless the keyboard covers all of it, like the lower half of a folded phone.
+  const room = keyboardTop === null ? area.height : keyboardTop - area.y;
+  const height = room > 0 ? Math.min(area.height, room) : area.height;
   return (
     <Modal transparent visible={visible} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.scrim}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View pointerEvents="box-none" style={[styles.area, { left: area.x, top: area.y, width: area.width, height: area.height }]}>
+        <View pointerEvents="box-none" style={[styles.area, { left: area.x, top: area.y, width: area.width, height }]}>
           <Animated.View entering={POP_IN} accessibilityViewIsModal style={styles.card}>
             {/* A new title is a new step. Reusing the scroll view kept the old step's height as its clip on Android. */}
             <ScrollView key={title} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

@@ -30,6 +30,7 @@ import com.privateremote.appletv.appletv.CredentialStore
 import com.privateremote.appletv.appletv.logUncaught
 import dev.atvremote.protocol.airplay.audio.AirPlayGroup
 import dev.atvremote.protocol.airplay.audio.AirPlaySpeaker
+import dev.atvremote.protocol.airplay.audio.AirPlayTvPlayer
 import dev.atvremote.protocol.audio.PcmFeed
 import dev.atvremote.protocol.cast.CastGroup
 import dev.atvremote.protocol.cast.CastSpeaker
@@ -47,7 +48,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @RequiresApi(29)
 class PhoneAudioService : Service() {
     /** One mix being played, from the recording to the speakers. */
-    private class Run(val player: MixPlayer, val capture: PhoneCapture, val publishing: Job)
+    private class Run(val player: MixPlayer, val onTvPlayer: Boolean, val capture: PhoneCapture, val publishing: Job)
 
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + logUncaught("PhoneAudio"))
@@ -125,10 +126,10 @@ class PhoneAudioService : Service() {
         }
     }
 
-    /** Speakers that stay keep playing. A different system needs a new recording, at the speed it wants. */
+    /** Speakers that stay keep playing. A different system or player needs a new recording, at the speed it wants. */
     private fun play(mix: Mix) {
         val current = run
-        if (current != null && current.player.mix.value.let { it.id == mix.id && it.system == mix.system }) {
+        if (current != null && current.onTvPlayer == mix.onTvPlayer && current.player.mix.value.let { it.id == mix.id && it.system == mix.system }) {
             current.player.update(mix)
             return
         }
@@ -145,7 +146,8 @@ class PhoneAudioService : Service() {
         when (mix.system) {
             SpeakerSystem.AIRPLAY -> {
                 val credentials = CredentialStore(this)
-                val group = AirPlayGroup(scope, deviceName = "Android", onSenderThread = urgent)
+                val group = if (mix.onTvPlayer) AirPlayTvPlayer(scope, PhoneAacEncoder(), deviceName = "Android", onSenderThread = urgent)
+                else AirPlayGroup(scope, deviceName = "Android", onSenderThread = urgent)
                 feed = group.feed
                 output = GroupOutput(group) { AirPlaySpeaker(it.id, it.address, it.port, credentials.loadAirPlay(it.id), it.airPlay2) }
                 group.start()
@@ -159,7 +161,11 @@ class PhoneAudioService : Service() {
         }
         val discovery = AndroidDeviceDiscovery(this)
         val player = MixPlayer(scope, mix, output, find = { discovery.scan(SEARCH_MILLIS) }, onEnd = {
-            stop(if (it == MixEnd.TAKEN) PhoneAudioEnd.TAKEN else PhoneAudioEnd.LOST)
+            stop(when (it) {
+                MixEnd.TAKEN -> PhoneAudioEnd.TAKEN
+                MixEnd.LOST -> PhoneAudioEnd.LOST
+                MixEnd.LOCKED -> null
+            })
         })
         sound.value = Sound.QUIET
         val capture = PhoneCapture(requireNotNull(projection), feed.sampleRate, audio,
@@ -177,7 +183,7 @@ class PhoneAudioService : Service() {
                     }
                 }
         }
-        return Run(player, capture, publishing)
+        return Run(player, mix.onTvPlayer, capture, publishing)
     }
 
     private fun end(run: Run): Job {

@@ -42,6 +42,9 @@ enum class MixEnd {
     /** Every speaker was stopped or started playing something else. */
     TAKEN,
 
+    /** No speaker plays, and one is still waiting for its code. */
+    LOCKED,
+
     /** No speaker could be reached for a while. */
     LOST,
 }
@@ -123,10 +126,11 @@ class MixPlayer(
             when {
                 all.isNotEmpty() && all.values.all { it == SpeakerState.Taken } -> MixEnd.TAKEN
                 all.values.any { it == SpeakerState.Playing } -> null
+                all.values.any { it == SpeakerState.Locked } -> MixEnd.LOCKED
                 else -> MixEnd.LOST
             }
         }.distinctUntilChanged().collectLatest { end ->
-            if (end == MixEnd.LOST) delay(GIVE_UP_MILLIS)
+            if (end == MixEnd.LOST || end == MixEnd.LOCKED) delay(GIVE_UP_MILLIS)
             if (end != null) onEnd(end)
         }
     }

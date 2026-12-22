@@ -4,7 +4,7 @@ import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
 import NativePhoneAudio from '../src/specs/NativePhoneAudio';
 import { GroupPanel, setEditing } from '../src/speakers/GroupPanel';
-import { canJoin, deleteGroup, mixOf, rememberVolumes, saveGroup, toGroupSpeaker, useGroups, type SpeakerGroup } from '../src/speakers/groups';
+import { canJoin, deleteGroup, mixOf, onlyPlaysAlone, rememberVolumes, saveGroup, toGroupSpeaker, useGroups, type SpeakerGroup } from '../src/speakers/groups';
 import { speakersOf } from '../src/speakers/receivers';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -44,6 +44,12 @@ describe('groups', () => {
       expect.objectContaining({ id: 'a', address: '10.0.0.99', volume: 1 }),
       expect.objectContaining({ id: 'b', address: '10.0.0.3', volume: 0.5 }),
     ]);
+  });
+
+  test("don't take a paired remote for permission to play sound", () => {
+    const tv = device({ id: 'tv', kind: 'apple_tv', paired: true });
+    expect(speakersOf('airplay', [], [tv])[0].paired).toBeUndefined();
+    expect(speakersOf('airplay', [{ ...tv, paired: false }], [tv])[0].paired).toBe(false);
   });
 
   test('list a speaker once when it is both found and saved', () => {
@@ -99,6 +105,18 @@ describe('the group editor', () => {
     expect(NativePhoneAudio.start).not.toHaveBeenCalled();
   });
 
+  test("won't take an Apple TV that only plays alone, and says why", async () => {
+    const tv = device({ id: 'tv', name: 'Lounge', address: '10.0.0.6', kind: 'apple_tv', airplayPort: 7000 });
+    const pod = device({ id: 'pod', name: 'Lounge left', address: '10.0.0.7', kind: 'homepod', playsThrough: 'Lounge' });
+    await open(null);
+    act(() => appleTVStore.setDiscovered([], [kitchen, tv, pod]));
+    await flush();
+    const row = control('Lounge, Only plays alone, because HomePods are its speakers');
+    expect(row.props.disabled).toBe(true);
+    expect(control('Lounge left, Plays through Lounge. Choose that instead').props.disabled).toBe(true);
+    expect(control('Kitchen, AirPlay speaker').props.disabled).toBeFalsy();
+  });
+
   test('keeps the volumes when a speaker is added', async () => {
     await saveGroup(group());
     await open(group());
@@ -116,4 +134,20 @@ describe('the group editor', () => {
     expect(saved[0].volume).toBe(0.6);
     expect(saved[0].speakers.map(speaker => speaker.volume)).toEqual([0.2, 0.5]);
   });
+});
+
+test('an Apple TV with HomePods as its speakers only plays alone', () => {
+  const tv: AppleTVDeviceInfo = { id: 'den', name: 'Den', address: '192.0.2.7', port: 49152, model: 'AppleTV14,1', identifier: 'den', kind: 'apple_tv', airplayPort: 7000, airPlay2: true };
+  const pod: AppleTVDeviceInfo = { id: 'pod', name: 'Den left', address: '192.0.2.8', port: 7000, model: 'AudioAccessory5,1', identifier: 'pod', kind: 'homepod', airPlay2: true };
+  const other: AppleTVDeviceInfo = { ...pod, id: 'other', name: 'Hall', address: '192.0.2.9' };
+  const group = (...speakers: AppleTVDeviceInfo[]): SpeakerGroup => ({ id: 'g', name: 'G', system: 'airplay', volume: 0.5, speakers: speakers.map(device => toGroupSpeaker(device)) });
+  const through = [tv, { ...pod, playsThrough: 'Den' }, other];
+
+  expect(onlyPlaysAlone(tv, [tv, pod, other])).toBe(false);
+  expect(onlyPlaysAlone(tv, through)).toBe(true);
+  expect(onlyPlaysAlone(other, through)).toBe(false);
+  // A group saved before the HomePods became its speakers plays without the TV.
+  expect(mixOf(group(tv, other), through).speakers.map(({ id }) => id)).toEqual(['other']);
+  expect(mixOf(group(tv, other), [tv, pod, other]).speakers.map(({ id, appleTv }) => [id, appleTv])).toEqual([['den', true], ['other', false]]);
+  expect(mixOf(group(tv, pod), through).speakers.map(({ id }) => id)).toEqual(['den']);
 });

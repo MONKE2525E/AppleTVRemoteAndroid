@@ -7,7 +7,8 @@ import kotlinx.coroutines.CoroutineScope
  * The AirPlay event channel.
  *
  * Nothing here is used for now-playing, but the receiver refuses to bring up
- * the data channel unless this exists and answers. Every request it sends gets
+ * the data channel unless this exists and answers. A TV that plays an address
+ * says here how that is going. Every request it sends gets
  * a bare 200 back.
  */
 class EventChannel(
@@ -16,6 +17,7 @@ class EventChannel(
     outputKey: ByteArray,
     inputKey: ByteArray,
     scope: CoroutineScope,
+    private val onMessage: (ByteArray) -> Unit = {},
 ) : HapChannel(host, port, outputKey, inputKey, scope) {
 
     override fun handleReceived() {
@@ -26,6 +28,7 @@ class EventChannel(
             val length = lines.firstOrNull { it.startsWith("Content-Length:", true) }
                 ?.substringAfter(":")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             if (buffer.size < end + 4 + length) return
+            val body = buffer.copyOfRange(end + 4, end + 4 + length)
             buffer = buffer.copyOfRange(end + 4 + length, buffer.size)
 
             val cseq = lines.firstOrNull { it.startsWith("CSeq:", true) }
@@ -40,6 +43,7 @@ class EventChannel(
                 append("\r\n")
             }
             send(response.toByteArray(Charsets.UTF_8))
+            runCatching { onMessage(body) }.onFailure { Log.d { "event ignored: $it" } }
         }
     }
 

@@ -8,7 +8,7 @@ import NativePhoneAudio from '../specs/NativePhoneAudio';
 import { mixOf, mixSpeaker, rememberVolumes, type Mix, type SpeakerGroup } from './groups';
 import { systemOf, type SpeakerSystem } from './receivers';
 
-export type SpeakerState = 'connecting' | 'playing' | 'lost' | 'taken';
+export type SpeakerState = 'connecting' | 'playing' | 'lost' | 'slow' | 'locked' | 'taken';
 
 /** Mirrors `toWritableMap` in android/app/.../speakers/PhoneAudioModule.kt. */
 export interface PhoneAudioState {
@@ -135,9 +135,12 @@ export const playGroup = (group: SpeakerGroup, receivers: AppleTVDeviceInfo[]) =
 /** Changes who is playing, without asking Android again. */
 export const switchTo = (mix: Mix) => { void start(mix); };
 
-/** An Apple TV wants a code before it takes sound from a phone. */
-export const needsPairing = (device: AppleTVDeviceInfo) => deviceKind(device) === 'apple_tv' && device.paired === false;
-export const NEEDS_PAIRING = 'Connect to it and choose Set up playback first';
+/** An Apple TV wants a code before it takes sound from a phone, besides the one for the remote. */
+export const needsCode = (device: AppleTVDeviceInfo) => deviceKind(device) === 'apple_tv' && device.paired === false;
+
+/** Why a device can't be played to now, or null when it can. */
+export const whyNot = (device: AppleTVDeviceInfo): string | null =>
+  device.playsThrough ? `Plays through ${device.playsThrough}. Choose that instead` : null;
 
 export const stop = () => NativePhoneAudio.stop();
 export const setSpeakerVolume = (speakerId: string, level: number) => NativePhoneAudio.setSpeakerVolume(speakerId, level);

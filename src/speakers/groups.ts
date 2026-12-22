@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { displayKind } from '../appletv/deviceKinds';
+import { deviceKind, displayKind } from '../appletv/deviceKinds';
 import { readJson, writeJson } from '../appletv/persist';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { audioPort, systemOf, type SpeakerSystem } from './receivers';
@@ -26,11 +26,11 @@ export interface Mix {
   system: SpeakerSystem;
   /** 0 to 1. A speaker plays at this times its own volume. */
   volume: number;
-  speakers: { id: string; address: string; port: number; volume: number; hasScreen: boolean; airPlay2: boolean }[];
+  speakers: { id: string; address: string; port: number; volume: number; hasScreen: boolean; airPlay2: boolean; appleTv: boolean }[];
 }
 
 export const mixSpeaker = (device: AppleTVDeviceInfo, volume: number): Mix['speakers'][number] =>
-  ({ id: device.id, address: device.address, port: audioPort(device), volume, hasScreen: device.hasScreen === true, airPlay2: device.airPlay2 !== false });
+  ({ id: device.id, address: device.address, port: audioPort(device), volume, hasScreen: device.hasScreen === true, airPlay2: device.airPlay2 !== false, appleTv: deviceKind(device) === 'apple_tv' });
 
 /** Whether a device can join. Groups made in Google Home are left out, because their speakers may already be in this one. */
 export const canJoin = (device: AppleTVDeviceInfo, system: SpeakerSystem) =>
@@ -40,15 +40,28 @@ export function toGroupSpeaker({ id, name, address, port, model, identifier, kin
   return { id, name, address, port, model, identifier, kind, hasScreen, airplayPort, airPlay2, volume };
 }
 
+/** Those that are an Apple TV's home theater speakers now, so can't play in a group. */
+export const homeTheaterSpeakers = (group: SpeakerGroup, receivers: AppleTVDeviceInfo[]) =>
+  group.speakers.flatMap(({ id }) => receivers.filter(device => device.id === id && device.playsThrough));
+
+/**
+ * An Apple TV with HomePods as its speakers. Only its own player reaches those,
+ * and that can't be kept in time with other speakers.
+ */
+export const onlyPlaysAlone = (device: AppleTVDeviceInfo, receivers: AppleTVDeviceInfo[]) =>
+  deviceKind(device) === 'apple_tv' && receivers.some(({ playsThrough }) => playsThrough === device.name);
+
 /** Uses the addresses the network reports now. Saved ones may be old. */
 export function mixOf(group: SpeakerGroup, receivers: AppleTVDeviceInfo[]): Mix {
+  const elsewhere = new Set(homeTheaterSpeakers(group, receivers).map(device => device.id));
+  const here = group.speakers.filter(speaker => systemOf(speaker) === group.system && !elsewhere.has(speaker.id));
+  const together = here.filter(speaker => !onlyPlaysAlone(speaker, receivers));
   return {
     id: group.id,
     name: group.name,
     system: group.system,
     volume: group.volume,
-    speakers: group.speakers
-      .filter(speaker => systemOf(speaker) === group.system)
+    speakers: (together.length > 0 ? together : here.slice(0, 1))
       .map(speaker => mixSpeaker(receivers.find(device => device.id === speaker.id) ?? speaker, speaker.volume)),
   };
 }
