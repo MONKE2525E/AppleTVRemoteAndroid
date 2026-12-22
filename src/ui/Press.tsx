@@ -21,7 +21,7 @@ interface PressProps extends Pick<AccessibilityProps, 'accessibilityHint' | 'acc
   tint?: keyof Colors;
   children?: ReactNode;
   accessibilityLabel?: string;
-  accessibilityRole?: 'button' | 'radio' | 'switch' | 'link';
+  accessibilityRole?: 'button' | 'radio' | 'switch' | 'checkbox' | 'link';
   selected?: boolean;
   checked?: boolean;
   testID?: string;

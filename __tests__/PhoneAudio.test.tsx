@@ -103,6 +103,20 @@ describe('phone audio', () => {
     expect(text()).not.toContain("doesn't share its sound");
     send(null);
     act(() => mockHandlers.phoneAudioEnded({ reason: 'taken' }));
-    expect(text()).toContain('started playing something else');
+    expect(text()).toContain('something else started playing');
+  });
+
+  test('says which speaker of a group has a problem and sets each volume', async () => {
+    const speakers = [{ id: 'a', volume: 1, state: 'playing' }, { id: 'tv', volume: 0.5, state: 'lost' }, { id: 'gone', volume: 1, state: 'taken' }];
+    send({ id: 'g', name: 'Downstairs', system: 'airplay', volume: 0.3, onPhone: false, sound: 'playing', speakers });
+    // One lost speaker doesn't stop the group.
+    expect(text()).toContain("Playing your phone's sound");
+    expect(text()).toContain("Can't reach it. Trying again");
+    const slider = tree.root.find(node => node.props.accessibilityLabel === 'Kitchen volume' && typeof node.props.onAccessibilityAction === 'function');
+    act(() => slider.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    expect(native.setSpeakerVolume).toHaveBeenCalledWith('a', 0.95);
+    expect(native.setVolume).not.toHaveBeenCalled();
+    await press('Play on Speaker again');
+    expect(native.retry).toHaveBeenCalledWith('gone');
   });
 });

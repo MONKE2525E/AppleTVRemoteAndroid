@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import type PostHog from 'posthog-react-native';
 import NativeAppSettings from '../specs/NativeAppSettings';
 import { appleTVStore } from '../appletv/store';
+import { namedInGroups } from '../speakers/groups';
 import { sanitizeEvent, type AppFacts, type OutgoingEvent } from './sanitize';
 
 /** Write-only project token: safe to ship in a public app. */
@@ -54,7 +55,7 @@ export function loadConsent(): Promise<Consent> {
 function knownDevices() {
   const { devices, discovered, receivers, connection } = appleTVStore.getSnapshot();
   const current = 'device' in connection && connection.device ? [connection.device] : [];
-  return [...devices, ...discovered, ...receivers, ...current];
+  return [...devices, ...discovered, ...receivers, ...current, ...namedInGroups()];
 }
 
 function createSession(app: AppFacts): Session {

@@ -49,7 +49,11 @@ test('nothing before opt-in, only allowlisted data after, nothing after opt-out'
   analytics.setAnalyticsEnabled(true);
   await wait();
   analytics.track('device_connected', { kind: 'roku' });
-  analytics.captureError(new Error('Failed to connect to /192.0.2.10:49153'), { operation: 'connect' });
+  await require('../src/speakers/groups').saveGroup({
+    id: 'group:1', name: 'Attic party', system: 'cast', volume: 1,
+    speakers: [{ id: 'x', name: 'Moon lamp', address: '192.0.2.10', port: 8009, model: null, identifier: null, kind: 'cast', volume: 1 }],
+  });
+  analytics.captureError(new Error('Attic party: Moon lamp failed to connect to /192.0.2.10:49153'), { operation: 'connect' });
   await wait(1000);
 
   expect(urls.length).toBeGreaterThan(0);
@@ -57,7 +61,7 @@ test('nothing before opt-in, only allowlisted data after, nothing after opt-out'
   const sent = (await Promise.all(bodies.map(decode))).flatMap(body => body.batch);
   if (process.env.PRINT_EVENTS) process.stdout.write(JSON.stringify(sent, null, 2));
   expect(sent.map(event => event.event).sort()).toEqual(['$exception', 'device_connected']);
-  expect(JSON.stringify(sent)).not.toMatch(/192\.0\.2|\$device_name|\$device_model|\$screen|\$locale|\$timezone|\$session_id/);
+  expect(JSON.stringify(sent)).not.toMatch(/192\.0\.2|Attic|Moon lamp|\$device_name|\$device_model|\$screen|\$locale|\$timezone|\$session_id/);
   for (const event of sent) expect(event.properties.$ip).toBe('0.0.0.0');
 
   // Offline fatal error: the report must be on disk before React Native's handler runs.

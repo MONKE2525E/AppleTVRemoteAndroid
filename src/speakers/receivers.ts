@@ -15,10 +15,11 @@ export function systemOf(device: AppleTVDeviceInfo): SpeakerSystem | null {
   }
 }
 
-/** Everything that can play sound: what is on the network now, then saved devices that haven't answered yet. */
+/** Everything that can play sound, once each: what is on the network now, then saved devices that haven't answered yet. */
 export function speakersOf(system: SpeakerSystem, receivers: AppleTVDeviceInfo[], saved: AppleTVDeviceInfo[]): AppleTVDeviceInfo[] {
-  const found = new Set(receivers.map(device => device.id));
-  return [...receivers, ...saved.filter(device => !found.has(device.id))]
+  const byId = new Map<string, AppleTVDeviceInfo>();
+  for (const device of [...receivers, ...saved]) if (!byId.has(device.id)) byId.set(device.id, device);
+  return [...byId.values()]
     .filter(device => systemOf(device) === system)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
