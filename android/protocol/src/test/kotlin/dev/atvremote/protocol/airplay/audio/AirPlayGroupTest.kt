@@ -26,13 +26,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SpeakerGroupTest {
+class AirPlayGroupTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val speakers = mutableListOf<FakeSpeaker>()
-    private val group = SpeakerGroup(scope)
+    private val group = AirPlayGroup(scope)
 
     private fun speaker() = FakeSpeaker().also { speakers += it }
-    private fun FakeSpeaker.target(id: String) = SpeakerTarget(id, "127.0.0.1", port, airPlay2 = false)
+    private fun FakeSpeaker.target(id: String) = AirPlaySpeaker(id, "127.0.0.1", port, airPlay2 = false)
 
     private suspend fun waitFor(id: String, state: (SpeakerState?) -> Boolean) =
         withTimeout(8_000) { group.states.first { state(it[id]) } }
@@ -142,7 +142,7 @@ private class FakeSpeaker {
 
     class Sync(val frame: Int, val nanos: Long) {
         /** Undoes the plan: when frame zero of the RTP count would have been due. */
-        fun startOfStream() = nanos - (frame.toLong() and 0xFFFFFFFFL) * AudioClock.NANOS / AudioTimeline.SAMPLE_RATE
+        fun startOfStream() = nanos - (frame.toLong() and 0xFFFFFFFFL) * AudioClock.NANOS / AirPlayFormat.SAMPLE_RATE
     }
 
     init {

@@ -1,6 +1,7 @@
 package dev.atvremote.protocol.airplay.audio
 
 import dev.atvremote.protocol.audio.AudioClock
+import dev.atvremote.protocol.audio.AudioTimeline
 import dev.atvremote.protocol.crypto.ChaChaCipher
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -20,7 +21,7 @@ class RtpPacketsTest {
     }
 
     @Test fun framesAndTimesAgreeForDays() {
-        val timeline = AudioTimeline(startNanos = 5_000, rtpBase = 0)
+        val timeline = AudioTimeline(startNanos = 5_000, rtpBase = 0, sampleRate = 44_100)
         for (frame in listOf(0L, 1L, 44_100L, 123_456_789L, 44_100L * 86_400 * 30)) {
             assertTrue(abs(timeline.frameAt(timeline.timeOf(frame)) - frame) <= 1, "$frame")
         }
@@ -28,7 +29,7 @@ class RtpPacketsTest {
     }
 
     @Test fun rtpTimeWraps() {
-        val timeline = AudioTimeline(startNanos = 0, rtpBase = -2)
+        val timeline = AudioTimeline(startNanos = 0, rtpBase = -2, sampleRate = 44_100)
         assertEquals(listOf(-2, -1, 0, 1), (0L..3L).map(timeline::rtpTime))
         assertEquals(timeline.rtpTime(5), timeline.rtpTime(5 + (1L shl 32)))
     }
@@ -73,7 +74,7 @@ class RtpPacketsTest {
     }
 
     @Test fun alacFrameHoldsEverySampleUnchanged() {
-        val pcm = Random(1).nextBytes(AudioTimeline.PACKET_BYTES)
+        val pcm = Random(1).nextBytes(AirPlayFormat.PACKET_BYTES)
         val frame = AlacFrame.encode(pcm)
         var at = 0
         fun bits(count: Int): Int {

@@ -11,7 +11,7 @@ package dev.atvremote.protocol.audio
  */
 class PcmFeed(
     val sampleRate: Int,
-    private val packetFrames: Int,
+    val packetFrames: Int,
     private val targetFrames: Int = sampleRate / 10,
     capacityFrames: Int = sampleRate,
 ) {

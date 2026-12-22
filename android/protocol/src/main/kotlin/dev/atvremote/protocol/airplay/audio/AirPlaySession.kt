@@ -5,6 +5,8 @@ import dev.atvremote.protocol.airplay.AirPlayAuth
 import dev.atvremote.protocol.airplay.AirPlayConnection
 import dev.atvremote.protocol.airplay.EventChannel
 import dev.atvremote.protocol.airplay.HttpResponse
+import dev.atvremote.protocol.audio.Speaker
+import dev.atvremote.protocol.audio.SpeakerSession
 import dev.atvremote.protocol.hap.Credentials
 import dev.atvremote.protocol.plist.BinaryPlist
 import kotlinx.coroutines.CoroutineScope
@@ -17,27 +19,27 @@ import java.net.InetAddress
 import java.util.UUID
 
 /** Where to reach a speaker, and how. */
-data class SpeakerTarget(
-    val id: String,
+data class AirPlaySpeaker(
+    override val id: String,
     val host: String,
     val port: Int = 7000,
     val credentials: Credentials? = null,
     /** False for a receiver that only speaks the original AirPlay. */
     val airPlay2: Boolean = true,
-)
+) : Speaker
 
 /** What the group shares with a speaker when it joins. */
-internal data class StreamPorts(val control: Int, val timing: Int, val key: ByteArray)
+internal class StreamStart(val controlPort: Int, val timingPort: Int, val key: ByteArray, val sequence: Int, val rtpTime: Int)
 
 /**
  * The control side of playing to one speaker: it asks for the stream, sets the
- * volume and keeps the session alive. The sound itself is sent by [SpeakerGroup].
+ * volume and keeps the session alive. The sound itself is sent by [AirPlayGroup].
  */
-internal abstract class SpeakerSession(val target: SpeakerTarget) {
-    protected val connection = AirPlayConnection(target.host, target.port)
+abstract class AirPlaySession internal constructor(protected val target: AirPlaySpeaker, private val join: () -> StreamStart) : SpeakerSession {
+    internal val connection = AirPlayConnection(target.host, target.port)
     private val requests = Mutex()
 
-    abstract val encrypted: Boolean
+    internal abstract val encrypted: Boolean
     lateinit var address: InetAddress
         private set
     var audioPort = 0
@@ -45,16 +47,19 @@ internal abstract class SpeakerSession(val target: SpeakerTarget) {
     var controlPort = 0
         protected set
 
-    suspend fun open(ports: StreamPorts, sequence: Int, rtpTime: Int, volume: Double) {
+    /** True until the stream's first packet has been sent. */
+    @Volatile internal var needsStart = true
+
+    override suspend fun open(volume: Double) {
         connection.connect()
         address = InetAddress.getByName(target.host)
-        start(ports, sequence, rtpTime)
+        start(join())
         setVolume(volume)
     }
 
-    protected abstract suspend fun start(ports: StreamPorts, sequence: Int, rtpTime: Int)
+    internal abstract suspend fun start(at: StreamStart)
 
-    protected suspend fun request(
+    internal suspend fun request(
         method: String,
         headers: Map<String, Any> = emptyMap(),
         body: ByteArray? = null,
@@ -62,28 +67,28 @@ internal abstract class SpeakerSession(val target: SpeakerTarget) {
         uri: String? = null,
     ): HttpResponse = requests.withLock { connection.exchange(method, uri, headers = headers, body = body, contentType = contentType) }
 
-    protected fun HttpResponse.orFail(step: String): HttpResponse =
+    internal fun HttpResponse.orFail(step: String): HttpResponse =
         if (isSuccess) this else throw IOException("$step refused: $code $message")
 
-    /** [level] is 0 to 1. AirPlay counts down from 0 dB, and -144 means mute. */
-    suspend fun setVolume(level: Double) {
+    /** AirPlay counts down from 0 dB, and -144 means mute. */
+    override suspend fun setVolume(level: Double) {
         val decibels = if (level <= 0) -144.0 else -30.0 + 30.0 * level.coerceAtMost(1.0)
         request("SET_PARAMETER", body = "volume: $decibels\r\n".toByteArray(), contentType = "text/parameters")
     }
 
-    /** Throws when the speaker has gone. Receivers end a session that stops sending this. */
-    suspend fun keepAlive() {
+    /** Receivers end a session that stops sending this. */
+    override suspend fun keepAlive() {
         requests.withLock { connection.post("/feedback") }
     }
 
-    suspend fun stop() {
+    override suspend fun stop() {
         runCatching { teardown() }
         close()
     }
 
     protected abstract suspend fun teardown()
 
-    open fun close() = connection.close()
+    override fun close() = connection.close()
 }
 
 /**
@@ -94,14 +99,15 @@ internal abstract class SpeakerSession(val target: SpeakerTarget) {
  * makes only take PTP and refuse this session at the first SETUP.
  */
 internal class AirPlay2Session(
-    target: SpeakerTarget,
+    target: AirPlaySpeaker,
+    join: () -> StreamStart,
     private val scope: CoroutineScope,
     private val deviceName: String,
-) : SpeakerSession(target) {
+) : AirPlaySession(target, join) {
     override val encrypted = true
     private var events: EventChannel? = null
 
-    override suspend fun start(ports: StreamPorts, sequence: Int, rtpTime: Int) {
+    override suspend fun start(at: StreamStart) {
         val keys = if (target.credentials == null) AirPlayAuth.transient(connection)
         else AirPlayAuth.verify(connection, target.credentials)
 
@@ -110,7 +116,7 @@ internal class AirPlay2Session(
                 "deviceID" to DEVICE_ID,
                 "macAddress" to DEVICE_ID,
                 "sessionUUID" to UUID.randomUUID().toString().uppercase(),
-                "timingPort" to ports.timing,
+                "timingPort" to at.timingPort,
                 "timingProtocol" to "NTP",
                 "isMultiSelectAirPlay" to true,
                 "groupContainsGroupLeader" to false,
@@ -140,14 +146,14 @@ internal class AirPlay2Session(
                         "type" to 0x60, // realtime
                         "audioFormat" to 0x40000, // ALAC, 44.1 kHz, 16 bit, stereo
                         "ct" to 2, // ALAC
-                        "sr" to AudioTimeline.SAMPLE_RATE,
-                        "spf" to AudioTimeline.FRAMES_PER_PACKET,
+                        "sr" to AirPlayFormat.SAMPLE_RATE,
+                        "spf" to AirPlayFormat.FRAMES_PER_PACKET,
                         "audioMode" to "default",
                         "isMedia" to true,
-                        "controlPort" to ports.control,
-                        "latencyMin" to AudioTimeline.RECEIVER_LATENCY,
+                        "controlPort" to at.controlPort,
+                        "latencyMin" to AirPlayFormat.RECEIVER_LATENCY,
                         "latencyMax" to 88_200,
-                        "shk" to ports.key,
+                        "shk" to at.key,
                         "supportsDynamicStreamID" to false,
                         "streamConnectionID" to connection.sessionId,
                     ),
@@ -199,11 +205,11 @@ internal class AirPlay2Session(
 }
 
 /** The original AirPlay, for receivers that predate AirPlay 2. */
-internal class ClassicSession(target: SpeakerTarget) : SpeakerSession(target) {
+internal class ClassicSession(target: AirPlaySpeaker, join: () -> StreamStart) : AirPlaySession(target, join) {
     override val encrypted = false
     private var session = "1"
 
-    override suspend fun start(ports: StreamPorts, sequence: Int, rtpTime: Int) {
+    override suspend fun start(at: StreamStart) {
         val ip = if (':' in connection.localIp) "IP6" else "IP4"
         val sdp = listOf(
             "v=0",
@@ -213,14 +219,14 @@ internal class ClassicSession(target: SpeakerTarget) : SpeakerSession(target) {
             "t=0 0",
             "m=audio 0 RTP/AVP 96",
             "a=rtpmap:96 AppleLossless",
-            "a=fmtp:96 ${AudioTimeline.FRAMES_PER_PACKET} 0 16 40 10 14 2 255 0 0 ${AudioTimeline.SAMPLE_RATE}",
+            "a=fmtp:96 ${AirPlayFormat.FRAMES_PER_PACKET} 0 16 40 10 14 2 255 0 0 ${AirPlayFormat.SAMPLE_RATE}",
         ).joinToString("\r\n", postfix = "\r\n")
         request("ANNOUNCE", body = sdp.toByteArray(), contentType = "application/sdp").orFail("ANNOUNCE")
         val setup = request(
             "SETUP",
             mapOf(
                 "Transport" to "RTP/AVP/UDP;unicast;interleaved=0-1;mode=record;" +
-                    "control_port=${ports.control};timing_port=${ports.timing}",
+                    "control_port=${at.controlPort};timing_port=${at.timingPort}",
             ),
         ).orFail("SETUP")
         fun header(name: String) = setup.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
@@ -234,7 +240,7 @@ internal class ClassicSession(target: SpeakerTarget) : SpeakerSession(target) {
             "RECORD",
             mapOf(
                 "Range" to "npt=0-", "Session" to session,
-                "RTP-Info" to "seq=$sequence;rtptime=${rtpTime.toLong() and 0xFFFFFFFFL}",
+                "RTP-Info" to "seq=${at.sequence};rtptime=${at.rtpTime.toLong() and 0xFFFFFFFFL}",
             ),
         ).orFail("RECORD")
     }
