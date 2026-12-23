@@ -42,7 +42,8 @@ export function Press({
     onPress();
   };
   const activateLong = () => {
-    if (haptic) triggerHaptic(haptic);
+    // Felt while the finger is still down, so it has to stand out from a tap.
+    if (haptic) triggerHaptic('heavy');
     onLongPress?.();
   };
 

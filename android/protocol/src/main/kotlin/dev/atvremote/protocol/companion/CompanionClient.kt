@@ -130,12 +130,14 @@ class CompanionClient internal constructor(
         payload: Map<String, Any?>,
         key: Any,
         timeoutMs: Long = 10_000,
+        onSent: () -> Unit = {},
     ): Map<Any?, Any?> {
         val deferred = CompletableDeferred<Map<Any?, Any?>>()
         pending[key] = deferred
         try {
             currentCoroutineContext().ensureActive()
             connection.send(type, Opack.pack(payload))
+            onSent()
             return withTimeoutOrNull(timeoutMs) { deferred.await() }
                 ?: throw ProtocolException("timed out waiting for response to $type")
         } finally {
@@ -143,11 +145,12 @@ class CompanionClient internal constructor(
         }
     }
 
-    /** Send a request and await its response, correlated by XID. */
+    /** Send a request and await its response, correlated by XID. [onSent] runs once it is written, before the wait. */
     suspend fun request(
         identifier: String,
         content: Map<String, Any?> = emptyMap(),
         timeoutMs: Long = 10_000,
+        onSent: () -> Unit = {},
     ): Map<Any?, Any?> {
         val id = xid.getAndIncrement()
         val response = exchange(
@@ -155,6 +158,7 @@ class CompanionClient internal constructor(
             mapOf("_i" to identifier, "_t" to MSG_REQUEST, "_c" to content, "_x" to id),
             id,
             timeoutMs,
+            onSent,
         )
         (response["_em"] as? String)?.let { throw ProtocolException("$identifier failed: $it") }
         return response

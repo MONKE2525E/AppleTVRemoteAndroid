@@ -5,8 +5,9 @@ import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } f
 import { runOnJS } from 'react-native-worklets';
 import { appleTV } from '../appletv/client';
 import type { RemoteButton } from '../appletv/types';
+import { triggerHaptic } from '../haptics/haptics';
 import { useStyles, type Colors } from '../theme/theme';
-import { ANY_DURATION } from '../ui/touch';
+import { ANY_DURATION, LONG_PRESS_MS } from '../ui/touch';
 
 const SWIPE_MIN = 24;
 const DOT = 96;
@@ -14,6 +15,7 @@ const DOT = 96;
 const DIRECTIONS: Record<string, RemoteButton> = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT' };
 const ACTIONS = [
   { name: 'activate', label: 'Select' },
+  { name: 'longpress', label: 'Hold select' },
   { name: 'up', label: 'Up' },
   { name: 'down', label: 'Down' },
   { name: 'left', label: 'Left' },
@@ -21,7 +23,7 @@ const ACTIONS = [
 ];
 
 /**
- * Tap to select, swipe for one arrow. A dot shows where the finger is.
+ * Tap to select, hold for a long select, swipe for one arrow. A dot shows where the finger is.
  * A swipe waits for `pull` to give up first, so opening the apps never also sends an arrow.
  */
 export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
@@ -33,6 +35,11 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const fromY = useSharedValue(0);
 
   const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
+
+  const hold = useCallback(() => {
+    triggerHaptic('heavy');
+    appleTV.holdButton('SELECT');
+  }, []);
 
   const tap = Gesture.Tap()
     .maxDuration(ANY_DURATION)
@@ -51,6 +58,16 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
     .onEnd((_event, success) => {
       'worklet';
       if (success) runOnJS(press)('SELECT');
+    });
+
+  // Fires with the finger still down. From then on this touch is spent: drifting is no swipe, and lifting is no tap.
+  const longPress = Gesture.LongPress()
+    .minDuration(LONG_PRESS_MS)
+    // A finger that has moved this far is swiping, even while the swipe still waits for `pull`.
+    .maxDistance(SWIPE_MIN)
+    .onStart(() => {
+      'worklet';
+      runOnJS(hold)();
     });
 
   const pan = Gesture.Pan()
@@ -94,17 +111,18 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   }));
 
   return (
-    <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
+    <GestureDetector gesture={Gesture.Exclusive(Gesture.Race(pan, longPress), tap)}>
       <View
         accessible
         accessibilityLabel="Touchpad"
         accessibilityRole="button"
-        accessibilityHint="Double tap to select. Use actions to move."
+        accessibilityHint="Double tap to select, or double tap and hold for a long press. Use actions to move."
         accessibilityActions={ACTIONS}
         onAccessibilityTap={() => press('SELECT')}
         onAccessibilityAction={event => {
           const { actionName } = event.nativeEvent;
           if (actionName === 'activate') press('SELECT');
+          else if (actionName === 'longpress') hold();
           else if (DIRECTIONS[actionName]) press(DIRECTIONS[actionName]);
         }}
         style={StyleSheet.absoluteFill}

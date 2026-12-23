@@ -40,6 +40,27 @@ class ButtonPressTest {
         assertEquals(listOf(true to 0L, false to 1000L), events)
     }
 
+    @Test fun `a hold ends when it is told to, even before the TV answers the press`() = runTest {
+        val events = mutableListOf<Pair<Boolean, Long>>()
+        pressAndRelease(until = { delay(5000) }) { down ->
+            events.add(down to currentTime)
+            if (down) delay(9000)
+        }
+        assertEquals(listOf(true to 0L, false to 5000L), events)
+    }
+
+    @Test fun `a press that never reached the TV does not wait out the hold`() = runTest {
+        val events = mutableListOf<Pair<Boolean, Long>>()
+        val caught = runCatching {
+            pressAndRelease(until = { delay(5000) }) { down ->
+                events.add(down to currentTime)
+                if (down) { delay(10); throw java.io.IOException("gone") }
+            }
+        }.exceptionOrNull()
+        assertEquals("gone", caught?.message)
+        assertEquals(listOf(true to 0L, false to 10L), events)
+    }
+
     @Test fun `a failed down acknowledgement still attempts release and preserves the error`() = runTest {
         val failure = IllegalStateException("missing acknowledgement")
         val events = mutableListOf<Boolean>()

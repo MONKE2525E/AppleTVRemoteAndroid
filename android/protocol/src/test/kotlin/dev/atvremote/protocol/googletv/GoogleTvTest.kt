@@ -146,7 +146,9 @@ class GoogleTvTest {
             assertEquals(77, fake.next().message(9)!!.int(1))
             remote.press(26)
             fake.next().message(10)!!.let { assertEquals(26 to 3, it.int(1) to it.int(2)) }
-            remote.hold(3)
+            var held = false
+            remote.hold(3) { held = true }
+            assertEquals(true, held)
             assertEquals(listOf(3 to 1, 3 to 2), List(2) { fake.next().message(10)!!.let { it.int(1) to it.int(2) } })
             remote.open("market://launch?id=com.example")
             assertEquals("market://launch?id=com.example", fake.next().message(90)!!.string(1))

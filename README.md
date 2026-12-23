@@ -124,6 +124,11 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
   sends the command once the service binds.
 - Each touchpad swipe sends one directional step. Lift your finger before the
   next swipe; dragging farther does not repeat navigation.
+- Holding still on the touchpad, or holding OK, sends a long select: the button goes down on the TV
+  while your finger is still on the phone, and comes up a second later (`holdButton`). The TV gets a
+  separate press and release: HID down/up on Apple TV, `START_LONG`/`END_LONG` on Google TV,
+  `keyDown`/`keyUp` on Fire TV and `keydown`/`keyup` on Roku. `src/remote/holds.ts` lists the other
+  buttons that can be held on each kind of TV. The rest are ordinary presses however long they are held.
 - Discovery includes Roku SSDP alongside Apple's Companion discovery. Roku TVs
   connect through local ECP on port 8060 without an Apple pairing code. Enable
   **Settings > System > Advanced system settings > Control by mobile apps** on

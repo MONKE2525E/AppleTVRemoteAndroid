@@ -4,7 +4,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import type { Rect } from '../adaptive/geometry';
 import { deviceKind, isMediaTarget, kindLabel } from '../appletv/deviceKinds';
-import type { ConnectionState, PlaybackInfo } from '../appletv/types';
+import type { ConnectionState, PlaybackInfo, RemoteButton } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { PlaybackPairing } from '../components/PlaybackPairing';
@@ -19,6 +19,7 @@ import { Press } from '../ui/Press';
 import { Text } from '../ui/Text';
 import { ButtonDial } from './ButtonDial';
 import { placeDial } from './dial';
+import { canHold } from './holds';
 import { PullHandle, usePull, type Pull } from './PullHandle';
 import { SpeakerPad } from './SpeakerPad';
 import { SpinRing } from './SpinRing';
@@ -118,6 +119,8 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
     setAsleep(!asleep);
   };
 
+  const hold = (button: RemoteButton) => (canHold(kind, button) ? () => { commands.holdButton(button); } : undefined);
+
   const width = row ? Math.min(COLUMN, area.width * 0.48) : area.width - 32;
   // Half of a small foldable: the keys and the device name use every dp of it.
   const narrow = width < 340;
@@ -143,7 +146,7 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       after={speaker ? (
         <RoundButton icon="settings" accessibilityLabel="Settings" onPress={() => openPanel('settings')} />
       ) : (
-        <RoundButton icon="power_settings_new" accessibilityLabel="Power" disabled={!live} onPress={togglePower} style={live ? null : DIM} />
+        <RoundButton icon="power_settings_new" accessibilityLabel="Power" disabled={!live} onPress={togglePower} onLongPress={hold('POWER')} style={live ? null : DIM} />
       )}
     />
   );
@@ -161,10 +164,10 @@ export function Remote({ connection, area, row, mirrored, entry, showField, apps
       <RoundButton
         size={84 * scale} iconSize={32} icon={playIcon} accessibilityLabel={playLabel} disabled={!live}
         fill={playing ? 'primary' : 'key'} color={playing ? 'onPrimary' : 'onKey'}
-        onPress={() => commands.playPause()}
+        onPress={() => commands.playPause()} onLongPress={hold('PLAY_PAUSE')}
       />
-      <RoundButton size={116 * scale} iconSize={42} icon="arrow_back" accessibilityLabel="Back" disabled={!live} fill="primaryContainer" color="onPrimaryContainer" onPress={() => commands.pressButton('MENU')} />
-      <RoundButton size={84 * scale} iconSize={32} icon="home" accessibilityLabel="TV Home" disabled={!live} onPress={() => commands.pressButton('HOME')} onLongPress={() => commands.holdButton('HOME')} />
+      <RoundButton size={116 * scale} iconSize={42} icon="arrow_back" accessibilityLabel="Back" disabled={!live} fill="primaryContainer" color="onPrimaryContainer" onPress={() => commands.pressButton('MENU')} onLongPress={hold('MENU')} />
+      <RoundButton size={84 * scale} iconSize={32} icon="home" accessibilityLabel="TV Home" disabled={!live} onPress={() => commands.pressButton('HOME')} onLongPress={hold('HOME')} />
     </Keys>
   );
 

@@ -242,8 +242,13 @@ class AppleTvRemote(
         pressAndRelease(holdMs) { down -> hid(button, down) }
     }
 
-    private suspend fun hid(button: Button, down: Boolean) {
-        client.request("_hidC", mapOf("_hBtS" to if (down) 1 else 2, "_hidC" to button.code))
+    /** Keeps a button down until [until] returns. [onDown] runs once the press is sent, whether or not the TV ever answers it. */
+    suspend fun hold(button: Button, onDown: () -> Unit = {}, until: suspend () -> Unit) {
+        pressAndRelease(until) { down -> hid(button, down, if (down) onDown else ({})) }
+    }
+
+    private suspend fun hid(button: Button, down: Boolean, onSent: () -> Unit = {}) {
+        client.request("_hidC", mapOf("_hBtS" to if (down) 1 else 2, "_hidC" to button.code), onSent = onSent)
     }
 
     suspend fun up() = press(Button.UP)

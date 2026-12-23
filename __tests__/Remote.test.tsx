@@ -3,12 +3,15 @@ import { BackHandler, DeviceEventEmitter, View } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NativeAppleTV from '../src/specs/NativeAppleTV';
+import NativeHaptics from '../src/specs/NativeHaptics';
 import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo, DeviceKind } from '../src/appletv/types';
 import { AddDevicePanel } from '../src/devices/AddDevicePanel';
 import { usePull, type Pull } from '../src/remote/PullHandle';
 import { SwipePad } from '../src/remote/SwipePad';
 import { setInputMode, setRemoteSide } from '../src/settings/preferences';
+import { canHold } from '../src/remote/holds';
+import { MiniTv } from '../src/mini/MiniTv';
 import { closePanels, openPanel } from '../src/shell/panels';
 import { Shell } from '../src/shell/Shell';
 import { Sheet, SheetScroll, type SheetMotion } from '../src/ui/Sheet';
@@ -166,6 +169,49 @@ test('the buttons layout sends arrows and select', async () => {
   await render();
   for (const label of ['Up', 'Down', 'Left', 'Right', 'Select']) await press(label);
   expect(jest.mocked(NativeAppleTV.pressButton).mock.calls.flat()).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'SELECT']);
+});
+
+test('holding OK is a long select, in both remotes', async () => {
+  setInputMode('buttons');
+  connect(device('apple_tv'));
+  await render();
+  await press('Select', 'onLongPress');
+  await act(async () => { tree.unmount(); });
+  await render(<MiniTv remote swipes={false} onRemote={jest.fn()} />);
+  await press('Select', 'onLongPress');
+  expect(jest.mocked(NativeAppleTV.holdButton).mock.calls).toEqual([['SELECT'], ['SELECT']]);
+  expect(NativeAppleTV.pressButton).not.toHaveBeenCalled();
+});
+
+test('holding the touchpad is a long select that can be felt', async () => {
+  const longPress = jest.spyOn(Gesture, 'LongPress');
+  await render(<SwipePad />);
+  await act(async () => { longPress.mock.results[0].value.handlers.onStart({ x: 100, y: 100 }); });
+  const pad = tree.root.findAll(n => n.props.accessibilityLabel === 'Touchpad' && n.props.onAccessibilityAction)[0];
+  await act(async () => { pad.props.onAccessibilityAction({ nativeEvent: { actionName: 'longpress' } }); });
+  expect(jest.mocked(NativeAppleTV.holdButton).mock.calls).toEqual([['SELECT'], ['SELECT']]);
+  expect(NativeAppleTV.pressButton).not.toHaveBeenCalled();
+  expect(NativeHaptics.impact).toHaveBeenCalledWith('heavy');
+});
+
+test.each([
+  ['apple_tv', { 'TV Home': 'HOME', Back: 'MENU', Play: 'PLAY_PAUSE' }],
+  ['android_tv', { 'TV Home': 'HOME', Back: 'MENU', Power: 'POWER' }],
+  ['fire_tv', { 'TV Home': 'HOME' }],
+  ['roku', {}],
+] as const)('a %s holds the buttons its own remote holds, and the rest are ordinary presses', async (kind, holds) => {
+  connect(device(kind));
+  await render();
+  const named = [['TV Home'], ['Back'], ['Power'], ['Play', 'Play or pause'], ['Mute']].map(names => names.find(name => controls(name).length > 0));
+  for (const name of named) {
+    if (!name) continue;
+    const button = (holds as Record<string, string>)[name];
+    if (!button) { expect(controls(name)[0].props.onLongPress).toBeUndefined(); continue; }
+    await press(name, 'onLongPress');
+    expect(NativeAppleTV.holdButton).toHaveBeenLastCalledWith(button);
+  }
+  expect(NativeAppleTV.holdButton).toHaveBeenCalledTimes(Object.keys(holds).length);
+  expect(canHold(null, 'HOME')).toBe(false);
 });
 
 test('one swipe is one direction, and the pad works without sight', async () => {

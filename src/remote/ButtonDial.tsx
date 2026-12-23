@@ -37,6 +37,7 @@ export function ButtonDial({ radius, centre }: { radius: number; centre: number 
         radius={ok / 2}
         pressedRadius={ok * 0.3}
         onPress={() => { appleTV.pressButton('SELECT'); }}
+        onLongPress={() => { appleTV.holdButton('SELECT'); }}
         style={[styles.part, styles.ok, { width: ok, height: ok, left: (size - ok) / 2, top: (size - ok) / 2 }]}
       >
         <Text variant="label" style={styles.okText}>OK</Text>
