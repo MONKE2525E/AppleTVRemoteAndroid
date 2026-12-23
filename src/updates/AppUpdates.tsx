@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, StyleSheet } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import NativeAppUpdates from '../specs/NativeAppUpdates';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -17,34 +17,52 @@ export function AppUpdates() {
   const [error, setError] = useState<string>();
   const checking = useRef(false);
   const installing = useRef(false);
-  const checkedAt = useRef(0);
+  const loadingCache = useRef(false);
+  const pendingNotification = useRef(false);
+  const loadCachedUpdate = useCallback(() => {
+    if (installing.current || loadingCache.current) return;
+    loadingCache.current = true;
+    setStatus(undefined);
+    setError(undefined);
+    setBusy(true);
+    void NativeAppUpdates.getCachedUpdate()
+      .then(result => setStatus(result as ReleaseStatus))
+      .catch(() => setError('Could not load the update. Check again.'))
+      .finally(() => { loadingCache.current = false; setBusy(false); });
+  }, []);
   const check = useCallback(async (manual: boolean) => {
     if (manual) setVisible(true);
-    if (checking.current || installing.current) return;
-    if (!manual && Date.now() - checkedAt.current < 60 * 60 * 1000) return;
+    if (checking.current || installing.current || loadingCache.current) return;
     checking.current = true;
     setBusy(true);
     setError(undefined);
     try {
       const result = await NativeAppUpdates.checkForUpdate() as ReleaseStatus;
       setStatus(result);
-      checkedAt.current = Date.now();
       if (result.available) setVisible(true);
     } catch (e) {
       if (manual) setError((e as Error).message || 'Could not check GitHub. Try again when you are online.');
-    } finally { checking.current = false; setBusy(false); }
-  }, []);
+    } finally {
+      checking.current = false;
+      setBusy(false);
+      if (pendingNotification.current) {
+        pendingNotification.current = false;
+        loadCachedUpdate();
+      }
+    }
+  }, [loadCachedUpdate]);
   useEffect(() => {
     openPanel = () => { void check(true); };
-    void check(false);
-    const handleLink = (url: string | null | undefined) => { if (url === 'tvremote://updates') void check(true); };
+    const handleLink = (url: string | null | undefined) => {
+      if (url !== 'tvremote://updates') return;
+      setVisible(true);
+      if (checking.current) pendingNotification.current = true;
+      else loadCachedUpdate();
+    };
     void Linking.getInitialURL().then(handleLink).catch(() => {});
     const links = Linking.addEventListener('url', event => handleLink(event.url));
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void check(false);
-    });
-    return () => { openPanel = undefined; subscription.remove(); links.remove(); };
-  }, [check]);
+    return () => { openPanel = undefined; links.remove(); };
+  }, [check, loadCachedUpdate]);
   const install = async () => {
     if (!status?.versionCode || busy) return;
     installing.current = true;

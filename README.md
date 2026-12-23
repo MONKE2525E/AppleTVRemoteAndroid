@@ -162,8 +162,9 @@ and physical volume/gesture feel still need hardware testing.
 [Download the latest APK](https://github.com/MONKE2525E/AppleTVRemoteAndroid/releases/latest).
 Install this version once to receive future update prompts. Open **App updates**
 on the discovery screen or in the connected remote's device selector to check
-manually. The app checks when opened, when returning to it after an hour, and
-with a daily WorkManager task. Background notifications require notification
+manually. The app checks for updates daily in the background and shows a notification when
+a new version is available. Turn off **Update notifications** in Settings to
+stop background checks and alerts. Background notifications require notification
 permission. Android may delay background checks to save battery.
 
 Updates download only when you tap **Install update**. Allow TV Remote to install

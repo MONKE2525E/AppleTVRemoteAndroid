@@ -1,5 +1,6 @@
 package com.privateremote.appletv.updates
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import kotlinx.coroutines.*
 class AppUpdatesModule(context: ReactApplicationContext) : NativeAppUpdatesSpec(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val updater = GitHubUpdater(context)
+    private val store = UpdateStore(context)
     override fun getName() = NAME
     override fun invalidate() { scope.cancel(); super.invalidate() }
 
@@ -21,12 +23,27 @@ class AppUpdatesModule(context: ReactApplicationContext) : NativeAppUpdatesSpec(
         scope.launch {
             try {
                 val latest = updater.latest()
-                promise.resolve(Arguments.createMap().apply {
-                    putString("installedVersion", updater.installedName)
-                    putBoolean("available", latest != null && latest.versionCode > updater.installedCode)
-                    latest?.let { putString("versionName", it.versionName); putDouble("versionCode", it.versionCode.toDouble()); putDouble("size", it.size.toDouble()) }
-                })
+                synchronized(UpdateStore.lock) {
+                    store.save(latest)
+                    reactApplicationContext.getSystemService(NotificationManager::class.java).cancel(102)
+                }
+                promise.resolve(status(latest))
             } catch (e: Exception) { promise.reject("UPDATE_CHECK_FAILED", e.message, e) }
+        }
+    }
+
+    private fun status(release: UpdateRelease?) = Arguments.createMap().apply {
+        putString("installedVersion", updater.installedName)
+        putBoolean("available", release != null && release.versionCode > updater.installedCode)
+        release?.let { putString("versionName", it.versionName); putDouble("versionCode", it.versionCode.toDouble()); putDouble("size", it.size.toDouble()) }
+    }
+
+    override fun getCachedUpdate(promise: Promise) { promise.resolve(status(store.release(updater.repository))) }
+    override fun getUpdateNotificationsEnabled(promise: Promise) { promise.resolve(store.notificationsEnabled) }
+    override fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        synchronized(UpdateStore.lock) {
+            store.notificationsEnabled = enabled
+            if (!enabled) reactApplicationContext.getSystemService(NotificationManager::class.java).cancel(102)
         }
     }
 
@@ -40,7 +57,7 @@ class AppUpdatesModule(context: ReactApplicationContext) : NativeAppUpdatesSpec(
                     }
                     error("Allow updates from TV Remote in Android settings, then return and tap Install update again.")
                 }
-                val release = updater.latest() ?: error("No release is available yet")
+                val release = store.release(updater.repository) ?: error("Check for updates again before installing.")
                 require(release.versionCode.toDouble() == versionCode) { "The release changed. Check for updates again." }
                 val apk = updater.download(release)
                 withContext(Dispatchers.Main) {
