@@ -8,6 +8,7 @@ import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -67,8 +68,24 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
     private val http = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-    suspend fun press(name: String) {
-        val key = when (name.uppercase()) {
+    suspend fun press(name: String) { request("keypress/${key(name)}", "POST") }
+
+    /** Keeps a key down until [until] returns. */
+    suspend fun hold(name: String, until: suspend () -> Unit) {
+        val key = key(name)
+        try { request("keydown/$key", "POST") }
+        catch (e: Throwable) {
+            // A keydown that failed on the way back may still have landed.
+            if (e !is RokuNotDelivered && e !is RokuHttpException) runCatching { release(name) }.onFailure(e::addSuppressed)
+            throw e
+        }
+        try { until() } finally { release(name) }
+    }
+
+    /** Goes out even after [close], because a key that stays down keeps repeating on the TV. */
+    suspend fun release(name: String) = withContext(NonCancellable) { request("keyup/${key(name)}", "POST"); Unit }
+
+    private fun key(name: String) = when (name.uppercase()) {
             "UP" -> "Up"
             "DOWN" -> "Down"
             "LEFT" -> "Left"
@@ -86,8 +103,6 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
             "SLEEP" -> "PowerOff"
             "WAKE" -> "PowerOn"
             else -> throw IllegalArgumentException("$name is not supported on Roku")
-        }
-        request("keypress/$key", "POST")
     }
 
     suspend fun sendText(text: String) {
@@ -151,7 +166,7 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
 
     /**
      * Retries once, only when that cannot repeat an action: any transient GET failure,
-     * or a POST whose connection was refused.
+     * a key release, or a POST whose connection was refused.
      */
     private suspend fun requestBytes(path: String, method: String = "GET"): ByteArray {
         // After a permission refusal, stop sending instead of repeating the command.
@@ -163,8 +178,9 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
             throw e
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            val safe = method == "GET" || e is RokuNotDelivered && e.cause is java.net.ConnectException
-            if (!safe || synchronized(callsLock) { closed }) throw e
+            val release = path.startsWith(RELEASE)
+            val safe = method == "GET" || release || e is RokuNotDelivered && e.cause is java.net.ConnectException
+            if (!safe || !release && synchronized(callsLock) { closed }) throw e
             delay(250)
             once(path, method)
         }
@@ -178,7 +194,7 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
         val call = http.newBuilder().eventListener(object : EventListener() {
             override fun connectionAcquired(call: Call, connection: Connection) { connected = true }
         }).build().newCall(request)
-        synchronized(callsLock) {
+        if (!path.startsWith(RELEASE)) synchronized(callsLock) {
             if (closed) throw IOException("Roku session closed")
             calls.add(call)
         }
@@ -214,6 +230,8 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
     }
 
     companion object {
+        private const val RELEASE = "keyup/"
+
         private fun channelId(value: String?): String? = value?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,80}")) }
         private fun xml(text: String): Element {
             // Android's DOM factory does not support Xerces' disallow-doctype-decl feature.

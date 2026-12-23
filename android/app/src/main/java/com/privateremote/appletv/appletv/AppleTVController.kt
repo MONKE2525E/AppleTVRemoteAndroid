@@ -1244,12 +1244,29 @@ class AppleTVController(
         }
     }
 
-    /** Held for long enough that tvOS reads it as a hold, not a tap (matches upstream's HOLD_MS). */
-    suspend fun holdButton(name: String) {
-        if (currentDevice?.isGoogleTv == true) { googleTvKey(name).let { key -> buttonGate.withLock { googleCommand { hold(key) } } }; return }
-        fireTv?.let { r -> buttonGate.withLock { fireCommand(r, name) }; return }
-        roku?.let { rokuSend(it) { press(name) }; return }
-        buttonGate.withLock { command { press(buttonFromName(name), holdMs = 1000L) } }
+    /** A long press: down, long enough that the TV doesn't take it for a tap, then up. */
+    suspend fun holdButton(name: String) = buttonGate.withLock { hold(name) { delay(HOLD_MS) } }
+
+    /**
+     * Keeps a button down on the TV until [until] returns. When the connection is replaced on the way,
+     * a hold that is already over is only let go of, so it never happens a second time.
+     */
+    private suspend fun hold(name: String, until: suspend () -> Unit) {
+        var over = false
+        val held: suspend () -> Unit = { until(); over = true }
+        val fire = fireTv
+        val r = roku
+        if (currentDevice?.isGoogleTv == true) {
+            val key = googleTvKey(name)
+            googleCommand { if (over) release(key) else hold(key, held) }
+        } else if (fire != null) fireRequest(fire) { hold(name, held) }
+        else if (r != null) rokuSend(r) { if (over) release(name) else hold(name, held) }
+        else if (currentDevice?.kind in listOf(DeviceKind.CAST, DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
+            throw UnsupportedOperationException("Speakers have no buttons to hold")
+        } else {
+            val button = buttonFromName(name)
+            command { if (over) buttonUp(button) else hold(button, held) }
+        }
     }
 
     suspend fun playPause() {
@@ -1449,6 +1466,8 @@ class AppleTVController(
         const val AIRPLAY_PORT = 7000
         /** The step Google speakers use themselves. */
         const val CAST_STEP = 0.05
+        /** TVs take half a second or more for a hold. */
+        const val HOLD_MS = 1_000L
         const val HOLD_THROTTLE_NANOS = 12_000_000L
     }
 }

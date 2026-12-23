@@ -110,13 +110,13 @@ class GoogleTvRemote(
 
     suspend fun press(key: Int) = send { message(KEY) { varint(1, key).varint(2, SHORT) } }
 
-    suspend fun hold(key: Int) {
+    /** Keeps a key down until [until] returns, and lets go of it even if that is cancelled. */
+    suspend fun hold(key: Int, until: suspend () -> Unit) {
         send { message(KEY) { varint(1, key).varint(2, START_LONG) } }
-        withContext(NonCancellable) {
-            delay(HOLD_MS)
-            send { message(KEY) { varint(1, key).varint(2, END_LONG) } }
-        }
+        try { until() } finally { withContext(NonCancellable) { release(key) } }
     }
+
+    suspend fun release(key: Int) = send { message(KEY) { varint(1, key).varint(2, END_LONG) } }
 
     /** Opens a link on the TV. It never confirms, but its service hangs up at once if no app takes the link. */
     suspend fun open(link: String) {
@@ -147,7 +147,6 @@ class GoogleTvRemote(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 6_000
         const val SILENCE_MS = 16_000
-        const val HOLD_MS = 800L
         const val REFUSED_PAUSE_MS = 500L
         const val LINK_REFUSED_MS = 1_500L
 

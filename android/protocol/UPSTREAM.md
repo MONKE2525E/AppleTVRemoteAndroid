@@ -49,7 +49,8 @@ uses the callback to close the old session and retry with backoff.
 the HID release in a finally block even when the down acknowledgement fails or
 the coroutine is cancelled while holding a key. Release runs outside cancellation
 with a 1.5-second timeout, and preserves the original error when release also
-fails. `ButtonPressTest` covers cancellation and failed acknowledgements. Retain
+fails. `AppleTvRemote.hold` uses the same helper to keep a button down until the caller lets go.
+`ButtonPressTest` covers cancellation, holds and failed acknowledgements. Retain
 this patch when re-vendoring until upstream guarantees the same behavior.
 
 ## AirPlay response timeout

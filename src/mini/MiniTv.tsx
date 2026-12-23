@@ -1,8 +1,9 @@
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { deviceKind, failureMessage, isMediaTarget } from '../appletv/deviceKinds';
-import type { ConnectionState } from '../appletv/types';
+import type { ConnectionState, RemoteButton } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { ButtonDial } from '../remote/ButtonDial';
+import { canHold } from '../remote/holds';
 import { SwipePad } from '../remote/SwipePad';
 import { VolumeSlider } from '../remote/VolumeSlider';
 import { useStyles, type Colors } from '../theme/theme';
@@ -39,6 +40,7 @@ export function MiniTv({ remote, swipes, onRemote }: { remote: boolean; swipes: 
   // These don't say whether they are playing.
   const toggles = kind === 'fire_tv' || kind === 'android_tv';
   const playing = playback?.playbackState === 'playing';
+  const hold = (button: RemoteButton) => (canHold(kind, button) ? () => { commands.holdButton(button); } : undefined);
   const play = (size: number) => (
     <RoundButton
       size={size}
@@ -49,6 +51,7 @@ export function MiniTv({ remote, swipes, onRemote }: { remote: boolean; swipes: 
       color="onPrimary"
       disabled={kind === 'cast' && !capabilities?.play}
       onPress={() => commands.playPause()}
+      onLongPress={hold('PLAY_PAUSE')}
     />
   );
 
@@ -59,8 +62,8 @@ export function MiniTv({ remote, swipes, onRemote }: { remote: boolean; swipes: 
       <>
         <View style={[styles.pad, { height: radius * 2 + 32 }]}>{swipes ? <SwipePad /> : <ButtonDial radius={radius} centre={radius + 16} />}</View>
         <View style={styles.keys}>
-          <RoundButton size={72} iconSize={28} icon="arrow_back" accessibilityLabel="Back" onPress={() => commands.pressButton('MENU')} />
-          <RoundButton size={72} iconSize={28} icon="home" accessibilityLabel="TV Home" onPress={() => commands.pressButton('HOME')} onLongPress={() => commands.holdButton('HOME')} />
+          <RoundButton size={72} iconSize={28} icon="arrow_back" accessibilityLabel="Back" onPress={() => commands.pressButton('MENU')} onLongPress={hold('MENU')} />
+          <RoundButton size={72} iconSize={28} icon="home" accessibilityLabel="TV Home" onPress={() => commands.pressButton('HOME')} onLongPress={hold('HOME')} />
           {play(72)}
         </View>
         {capabilities?.volume ? (

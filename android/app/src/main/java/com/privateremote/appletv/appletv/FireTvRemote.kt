@@ -12,6 +12,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -31,6 +32,12 @@ internal fun parseFireTvApps(body: String): List<AppInfo> {
         AppInfo(text("name") ?: return@mapNotNull null, id, text("tvIconArt")?.takeIf { it.startsWith("https://") })
     }.distinctBy { it.bundleId }
 }
+
+/** The pinned certificate identifies the TV. Android only reuses a connection for the very same verifier object. */
+private val ANY_HOST = HostnameVerifier { _, _ -> true }
+
+/** Keys the TV takes a separate press and release for. */
+private val HOLDABLE = setOf("dpad_up", "dpad_down", "dpad_left", "dpad_right", "select", "home")
 
 /** The receiver uses a self-signed certificate. Keep the first certificate for the
  * duration of pairing and pin it alongside the token for subsequent requests. */
@@ -99,34 +106,53 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         activatedAt = null
     }
 
-    suspend fun press(name: String) {
-        val action = when (name.uppercase()) {
-            "UP" -> "dpad_up"
-            "DOWN" -> "dpad_down"
-            "LEFT" -> "dpad_left"
-            "RIGHT" -> "dpad_right"
-            "SELECT" -> "select"
-            "BACK", "MENU" -> "back"
-            "POWER" -> { pressPower(); return }
-            "HOME", "TV" -> "home"
-            "VOLUME_UP" -> "volume_up"
-            "VOLUME_DOWN" -> "volume_down"
-            "MUTE" -> "mute"
-            "PLAY_PAUSE" -> { request("/v1/media?action=play", method = "POST"); return }
-            else -> throw UnsupportedOperationException("This control is not supported on Fire TV")
+    /** Keeps a key down until [until] returns. */
+    suspend fun hold(name: String, until: suspend () -> Unit) {
+        val action = action(name)
+        if (action !in HOLDABLE) throw UnsupportedOperationException("This control can't be held on Fire TV")
+        // A keyDown that timed out may still have landed, so the key is always released.
+        try { key(action, "keyDown") }
+        catch (e: FireTvAuthenticationException) { throw e }
+        catch (e: Throwable) {
+            runCatching { release(name) }.onFailure(e::addSuppressed)
+            throw e
         }
-        val path = "/v1/FireTV?action=$action"
-        if (action.startsWith("dpad_") || action == "select") {
-            suspend fun key(type: String) = request(path, JSONObject().put("keyActionType", type))
-            // A keyDown that timed out may still have landed, so the key is always released.
-            try { key("keyDown") }
-            catch (e: FireTvAuthenticationException) { throw e }
-            catch (e: Throwable) {
-                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { key("keyUp") } }.onFailure(e::addSuppressed)
-                throw e
-            }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { key("keyUp") }
-        } else request(path, method = "POST")
+        try { until() } finally { release(name) }
+    }
+
+    /** Tried twice, because a key that stays down keeps repeating on the TV. */
+    suspend fun release(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        try { key(action(name), "keyUp") }
+        catch (e: FireTvAuthenticationException) { throw e }
+        catch (_: IOException) { key(action(name), "keyUp") }
+    }
+
+    private suspend fun key(action: String, type: String) {
+        request("/v1/FireTV?action=$action", JSONObject().put("keyActionType", type))
+    }
+
+    suspend fun press(name: String) {
+        when (name.uppercase()) {
+            "POWER" -> pressPower()
+            "PLAY_PAUSE" -> request("/v1/media?action=play")
+            // Followed by its release at once.
+            "UP", "DOWN", "LEFT", "RIGHT", "SELECT" -> hold(name) {}
+            else -> request("/v1/FireTV?action=${action(name)}")
+        }
+    }
+
+    private fun action(name: String) = when (name.uppercase()) {
+        "UP" -> "dpad_up"
+        "DOWN" -> "dpad_down"
+        "LEFT" -> "dpad_left"
+        "RIGHT" -> "dpad_right"
+        "SELECT" -> "select"
+        "BACK", "MENU" -> "back"
+        "HOME", "TV" -> "home"
+        "VOLUME_UP" -> "volume_up"
+        "VOLUME_DOWN" -> "volume_down"
+        "MUTE" -> "mute"
+        else -> throw UnsupportedOperationException("This control is not supported on Fire TV")
     }
 
     /** One per TV, so connections are reused: a new handshake between keyDown and keyUp made a tap last long enough to be a hold. */
@@ -151,7 +177,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         val conn = URL("https://$urlHost:${device.port}$path").openConnection() as HttpsURLConnection
         try { closeOnCancellation({ conn.disconnect() }) {
             conn.sslSocketFactory = socketFactory
-            conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+            conn.hostnameVerifier = ANY_HOST
             conn.connectTimeout = 4000
             conn.readTimeout = 4000
             conn.instanceFollowRedirects = false

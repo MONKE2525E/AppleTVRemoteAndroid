@@ -255,6 +255,26 @@ class RokuRemoteTest {
         assertThrows(RokuNotDelivered::class.java) { runBlocking { remote(port).press("UP") } }
     }
 
+    @Test fun `a hold is a separate press and release with the time between them`() {
+        ServerSocket(0).use { server ->
+            val requests = serve(server, reply("200 OK"))
+            val start = System.nanoTime()
+            runBlocking { remote(server.localPort).hold("SELECT") { kotlinx.coroutines.delay(600) } }
+            assertTrue(System.nanoTime() - start >= 600_000_000)
+            assertEquals(listOf("POST /keydown/Select HTTP/1.1", "POST /keyup/Select HTTP/1.1"), requests.get(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun `a held key is let go of when the session closes, and again when the first try is lost`() {
+        ServerSocket(0).use { server ->
+            val requests = serve(server, reply("200 OK"), "", reply("200 OK"))
+            val roku = remote(server.localPort)
+            runBlocking { roku.hold("SELECT") { roku.close() } }
+            assertEquals(listOf("POST /keydown/Select HTTP/1.1", "POST /keyup/Select HTTP/1.1", "POST /keyup/Select HTTP/1.1"),
+                requests.get(5, TimeUnit.SECONDS))
+        }
+    }
+
     @Test fun `device info exposes the control mode`() {
         ServerSocket(0).use { server ->
             serve(server, reply("200 OK", "<device-info><serial-number>test</serial-number><ecp-setting-mode>limited</ecp-setting-mode></device-info>"))
