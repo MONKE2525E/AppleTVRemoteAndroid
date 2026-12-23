@@ -101,7 +101,10 @@ class GyroModule(context: ReactApplicationContext) : NativeGyroSpec(context), Se
         val current = detector ?: GyroDetector(held, screenRotation()).also { detector = it; lastSample = event.timestamp }
         val movement = current.add(event.values[0], event.values[1], event.values[2], (event.timestamp - lastSample) / 1e9)
         lastSample = event.timestamp
-        if (movement != null) rows.append("# fired ").append((event.timestamp - startedAt) / 1000).append(' ').append(movement).append('\n')
+        if (movement != null) rows.append("# fired ").append((event.timestamp - startedAt) / 1000).append(' ').append(movement)
+            // How long the sample took to get here, and the clock, to compare with when the TV gets the command.
+            .append(' ').append((android.os.SystemClock.elapsedRealtimeNanos() - event.timestamp) / 1000)
+            .append(' ').append(System.currentTimeMillis()).append('\n')
         if (movement == null || listeningTo != presses.get()) return
         reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("gyroMovement", movement)
     }

@@ -22,6 +22,10 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private val angle = DoubleArray(3)
     private val peak = DoubleArray(3)
     private val rate = DoubleArray(3)
+    private val age = DoubleArray(3)
+
+    /** Whether the swing got up to speed at once. A flick does however small it is. A drifting or lowered hand doesn't. */
+    private val quick = BooleanArray(3)
 
     /** Pitch since the phone last held still, in degrees. It follows a hand that drifts during a long hold. */
     private var pose = 0.0
@@ -85,11 +89,15 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
             if (abs(rate[k]) < STILL || rate[k] * angle[k] < 0) {
                 angle[k] = 0.0
                 peak[k] = 0.0
+                age[k] = 0.0
+                quick[k] = false
                 if (k == 0) rise = 0.0
             }
             if (abs(rate[k]) < STILL) continue
             angle[k] += rate[k] * dt * DEGREES
             peak[k] = max(peak[k], abs(rate[k]))
+            age[k] += dt
+            if (age[k] <= 0.12 && abs(rate[k]) >= if (k == 0 && rate[k] > 0) 4.0 else 3.8) quick[k] = true
             if (k == 0) rise += dt
         }
         if (swinging) return upOrStand(dt)
@@ -98,9 +106,9 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         val size = abs(angle[biggest])
         return when {
             biggest == 1 && size >= 38 && peak[1] >= 6.5 -> fire("twist", 1)
-            biggest == 2 && size >= 16 && peak[2] >= 3.5 -> fire(if (angle[2] > 0) "left" else "right", 2)
-            biggest == 0 && angle[0] <= -18 && peak[0] >= DOWN_RATE && pose <= -BELOW_REST -> fire("down", 0)
-            biggest == 0 && angle[0] >= 25 && peak[0] >= 2.5 && pose >= 18 -> {
+            biggest == 2 && (size >= 16 && peak[2] >= 3.5 || size >= SMALL && quick[2]) -> fire(if (angle[2] > 0) "left" else "right", 2)
+            biggest == 0 && angle[0] < 0 && (size >= 18 && peak[0] >= DOWN_RATE || size >= SMALL && quick[0]) && pose <= -BELOW_REST -> fire("down", 0)
+            biggest == 0 && angle[0] > 0 && (size >= 25 && peak[0] >= 2.5 || size >= 15 && quick[0]) && pose >= 12 -> {
                 swinging = true
                 top = pose
                 null
@@ -126,7 +134,7 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
         fastestDrop = max(fastestDrop, -rate[0])
         val flicked = peak[0] >= 3.8
 
-        if (drop >= max(15.0, 0.3 * top)) {
+        if (drop >= max(8.0, 0.3 * top)) {
             val strong = peak[0] >= 5.5 && angle[0] >= 40
             if (!strong && pose <= -BELOW_REST && fastestDrop >= DOWN_RATE && (!flicked || drop > 1.5 * angle[0])) {
                 return fire("down", 0, -1, drop, 0.0)
@@ -161,6 +169,8 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private fun reset(): String? {
         angle.fill(0.0)
         peak.fill(0.0)
+        age.fill(0.0)
+        quick.fill(false)
         rise = 0.0
         swinging = false
         dropping = false
@@ -177,7 +187,8 @@ class GyroDetector(gravity: FloatArray, screenRotation: Int = 0) {
     private companion object {
         const val STILL = 0.6
         const val DOWN_RATE = 4.0
-        const val BELOW_REST = 12
+        const val BELOW_REST = 8
+        const val SMALL = 11
         const val DEGREES = 180 / PI
         fun length(v: FloatArray) = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         fun unit(v: FloatArray) = length(v).let { n -> FloatArray(3) { v[it] / n } }

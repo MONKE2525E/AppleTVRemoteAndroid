@@ -48,6 +48,18 @@ class GyroDetectorTest {
         }
     }
 
+    @Test fun `a small flick counts when it is quick, and a slow drift never does`() {
+        // 13 degrees in 50 ms, then the same distance or more taken slowly.
+        fun yaw(rate: Float, count: Int) = listOf(0f, 0f, rate) to count
+        fun pitch(rate: Float, count: Int) = listOf(rate, 0f, 0f) to count
+        assertEquals(listOf("right"), run(yaw(-4.5f, 11), yaw(4f, 12), rest to 60))
+        assertEquals(listOf("down"), run(pitch(-4.5f, 11), pitch(4f, 12), rest to 60))
+        assertEquals(listOf("up"), run(pitch(5f, 13), pitch(-4f, 16), rest to 60))
+        assertEquals(emptyList<String>(), run(yaw(-1.5f, 60), yaw(1.5f, 60), rest to 60))
+        // Lowered to a lap: ends up fast, but takes its time getting there.
+        assertEquals(emptyList<String>(), run(pitch(-1.5f, 30), pitch(-3.9f, 30), rest to 60))
+    }
+
     @Test fun `repeated flicks each count`() {
         val flick = arrayOf(listOf(0f, 0f, -8f) to 25, listOf(0f, 0f, 6f) to 33)
         assertEquals(listOf("right", "right", "right"), run(*flick, *flick, *flick))
