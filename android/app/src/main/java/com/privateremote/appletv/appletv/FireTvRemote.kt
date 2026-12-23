@@ -110,15 +110,21 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
     suspend fun hold(name: String, until: suspend () -> Unit) {
         val action = action(name)
         if (action !in HOLDABLE) throw UnsupportedOperationException("This control can't be held on Fire TV")
-        // A keyDown that timed out may still have landed, so the key is always released.
-        try { key(action, "keyDown") }
-        catch (e: FireTvAuthenticationException) { throw e }
+        holdKey(until, down = { key(action, "keyDown") }, up = { release(name) }, mayHaveLanded = ::mayHaveLanded)
+    }
+
+    /** A down followed by its up as soon as the TV has answered. */
+    private suspend fun tap(name: String) {
+        try { key(action(name), "keyDown") }
         catch (e: Throwable) {
-            runCatching { release(name) }.onFailure(e::addSuppressed)
+            if (mayHaveLanded(e)) runCatching { release(name) }.onFailure(e::addSuppressed)
             throw e
         }
-        try { until() } finally { release(name) }
+        release(name)
     }
+
+    /** A keyDown that timed out may still have reached the TV. */
+    private fun mayHaveLanded(e: Throwable) = e !is FireTvAuthenticationException
 
     /** Tried twice, because a key that stays down keeps repeating on the TV. */
     suspend fun release(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -135,8 +141,7 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         when (name.uppercase()) {
             "POWER" -> pressPower()
             "PLAY_PAUSE" -> request("/v1/media?action=play")
-            // Followed by its release at once.
-            "UP", "DOWN", "LEFT", "RIGHT", "SELECT" -> hold(name) {}
+            "UP", "DOWN", "LEFT", "RIGHT", "SELECT" -> tap(name)
             else -> request("/v1/FireTV?action=${action(name)}")
         }
     }

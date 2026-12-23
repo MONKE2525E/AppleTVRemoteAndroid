@@ -26,6 +26,7 @@ export function ButtonDial({ radius, centre }: { radius: number; centre: number 
           accessibilityLabel={label}
           radius={arrow / 2}
           onPress={() => { appleTV.pressButton(button); }}
+          onHold={down => appleTV.followHold(button, down)}
           style={[styles.part, { width: arrow, height: arrow, left: (x * (size - arrow)) / 2, top: (y * (size - arrow)) / 2 }]}
         >
           <Icon name={icon} size={32} />

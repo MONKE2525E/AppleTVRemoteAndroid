@@ -50,7 +50,7 @@ class FireTvRemoteTest {
             val remote = FireTvRemote(AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test"), token = "test-token")
             for ((name, action) in listOf("SELECT" to "select", "HOME" to "home")) {
                 var untilReleased = -1
-                remote.hold(name) { kotlinx.coroutines.delay(100); untilReleased = server.requestCount }
+                remote.hold(name) { kotlinx.coroutines.delay(1500); untilReleased = server.requestCount }
                 val (down, up) = List(2) { server.takeRequest() }
                 assertEquals(listOf("/v1/FireTV?action=$action", "/v1/FireTV?action=$action"), listOf(down.path, up.path))
                 assertEquals("{\"keyActionType\":\"keyDown\"}", down.body.readUtf8())

@@ -173,6 +173,11 @@ export const appleTV = {
 
   pressButton: (name: RemoteButton) => soft(NativeAppleTV.pressButton(name), 'pressButton'),
   holdButton: (name: RemoteButton) => soft(NativeAppleTV.holdButton(name), 'holdButton'),
+  /** Down with the finger, up with the finger. */
+  followHold: (name: RemoteButton, down: boolean) => {
+    if (down) soft(NativeAppleTV.startHold(name), 'startHold');
+    else if (!DEV_FAKE_UI) NativeAppleTV.endHold();
+  },
   playPause: () => {
     if (DEV_FAKE_UI) {
       appleTVStore.toggleFakePlayback();

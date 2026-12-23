@@ -14,6 +14,7 @@ import { canHold } from '../src/remote/holds';
 import { MiniTv } from '../src/mini/MiniTv';
 import { closePanels, openPanel } from '../src/shell/panels';
 import { Shell } from '../src/shell/Shell';
+import { Press } from '../src/ui/Press';
 import { Sheet, SheetScroll, type SheetMotion } from '../src/ui/Sheet';
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -171,6 +172,35 @@ test('the buttons layout sends arrows and select', async () => {
   expect(jest.mocked(NativeAppleTV.pressButton).mock.calls.flat()).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'SELECT']);
 });
 
+test.each(['Up', 'Down', 'Left', 'Right'])('holding %s keeps it down until the finger lifts', async label => {
+  setInputMode('buttons');
+  connect(device('apple_tv'));
+  await render();
+  await act(async () => { controls(label)[0].props.onHold(true); });
+  expect(jest.mocked(NativeAppleTV.startHold).mock.calls).toEqual([[label.toUpperCase()]]);
+  expect(NativeAppleTV.endHold).not.toHaveBeenCalled();
+  await act(async () => { controls(label)[0].props.onHold(false); });
+  expect(NativeAppleTV.endHold).toHaveBeenCalledTimes(1);
+  expect(NativeAppleTV.pressButton).not.toHaveBeenCalled();
+});
+
+test('a held button comes up when it disappears or stops working, and only once', async () => {
+  const longPress = jest.spyOn(Gesture, 'LongPress');
+  const onHold = jest.fn();
+  await render(<Press onHold={onHold} />);
+  const last = () => longPress.mock.results.at(-1)!.value.handlers;
+  await act(async () => { last().onStart({}); });
+  await act(async () => { tree.update(wrap(<Press onHold={onHold} disabled />)); });
+  expect(onHold.mock.calls).toEqual([[true], [false]]);
+  await act(async () => { tree.update(wrap(<Press onHold={onHold} />)); });
+  await act(async () => { last().onStart({}); last().onFinalize({}); });
+  await act(async () => { last().onFinalize({}); });
+  expect(onHold.mock.calls.slice(2)).toEqual([[true], [false]]);
+  await act(async () => { last().onStart({}); });
+  await act(async () => { tree.unmount(); });
+  expect(onHold.mock.calls.slice(4)).toEqual([[true], [false]]);
+});
+
 test('holding OK is a long select, in both remotes', async () => {
   setInputMode('buttons');
   connect(device('apple_tv'));
@@ -214,14 +244,14 @@ test.each([
   expect(canHold(null, 'HOME')).toBe(false);
 });
 
-test('one swipe is one direction, and the pad works without sight', async () => {
+test('a short swipe is one arrow, and the pad works without sight', async () => {
   const pan = jest.spyOn(Gesture, 'Pan');
   await render(<SwipePad />);
   const { handlers } = pan.mock.results[0].value;
   // The arrow goes as the swipe starts, measured from where the finger went down, however short.
   handlers.onBegin({ x: 100, y: 100 });
   handlers.onStart({ x: 126, y: 100 });
-  for (const to of [160, 350]) handlers.onUpdate({ x: to, y: 100 });
+  for (const to of [160, 235]) handlers.onUpdate({ x: to, y: 100 });
   handlers.onFinalize({});
   handlers.onBegin({ x: 100, y: 100 });
   handlers.onStart({ x: 82, y: 81 });
@@ -230,6 +260,24 @@ test('one swipe is one direction, and the pad works without sight', async () => 
   pad.props.onAccessibilityAction({ nativeEvent: { actionName: 'left' } });
   pad.props.onAccessibilityTap();
   expect(jest.mocked(NativeAppleTV.pressButton).mock.calls.slice(2)).toEqual([['LEFT'], ['SELECT']]);
+});
+
+test('a swipe across the pad is a few arrows, along one axis, and going back steps back', async () => {
+  const pan = jest.spyOn(Gesture, 'Pan');
+  await render(<SwipePad />);
+  const { handlers } = pan.mock.results[0].value;
+  const sent = () => jest.mocked(NativeAppleTV.pressButton).mock.calls.splice(0).flat();
+  handlers.onBegin({ x: 20, y: 200 });
+  handlers.onStart({ x: 46, y: 200 });
+  for (let x = 50; x <= 340; x += 10) handlers.onUpdate({ x, y: 200 + x });
+  expect(sent()).toEqual(['RIGHT', 'RIGHT', 'RIGHT']);
+  for (let x = 340; x >= 150; x -= 10) handlers.onUpdate({ x, y: 200 });
+  expect(sent()).toEqual(['LEFT']);
+  // One big jump counts the same as many small ones.
+  handlers.onBegin({ x: 200, y: 400 });
+  handlers.onStart({ x: 200, y: 370 });
+  handlers.onUpdate({ x: 200, y: 140 });
+  expect(sent()).toEqual(['UP', 'UP', 'UP']);
 });
 
 const motionAt = (progress: number) => ({ progress: { value: progress }, height: { value: 100 }, target: { value: Math.round(progress) } }) as unknown as SheetMotion;
