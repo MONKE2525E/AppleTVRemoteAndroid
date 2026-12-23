@@ -25,6 +25,8 @@ jobs:
       ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: 3608b469ba058ec965a4b11e02312daa23d4b632
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -68,22 +70,17 @@ jobs:
         run: |
           tag=$(node scripts/release-manifest.cjs)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Publish APK and update manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_NOTES: ${{ inputs.notes }}
-        run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "This version already has a release. Increase VERSION_CODE and VERSION_NAME."
-            exit 1
-          fi
-          if [ -n "$RELEASE_NOTES" ]; then
-            notes=(--notes "$RELEASE_NOTES")
-          else
-            notes=(--generate-notes)
-          fi
-          gh release create "$RELEASE_TAG" dist/TVRemote.apk dist/update.json dist/update-v2.json dist/SHA256SUMS --target "$GITHUB_SHA" --title "TV Remote $RELEASE_TAG" "${notes[@]}" --latest
+      - name: Upload prepared release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-v1.7.0
+          path: |
+            dist/TVRemote.apk
+            dist/update.json
+            dist/update-v2.json
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove signing key
         if: always()
         run: rm -f "$ANDROID_RELEASE_KEYSTORE"
