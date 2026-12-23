@@ -15,7 +15,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.privateremote.appletv.specs.NativeAppSettingsSpec
 
 class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpec(context) {
-    private val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     override fun getName() = NAME
 
     override fun getAppInfo(promise: Promise) {
@@ -104,6 +104,10 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
 
     override fun takePendingCrash(promise: Promise) {
         promise.resolve(CrashCapture.take(prefs))
+    }
+
+    companion object {
+        const val PREFERENCES = "app_settings"
     }
 
     private fun launch(intent: Intent) {

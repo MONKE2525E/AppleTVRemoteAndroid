@@ -282,7 +282,7 @@ class Ap2Session(
         state.message(Mrp.STATE_NOW_PLAYING_INFO)?.let { info ->
             val newTitle = info.string(Mrp.NP_TITLE)
             if (newTitle != null && entry.title != null && newTitle != entry.title) {
-                entry = entry.copy(artwork = null, duration = null, elapsedTime = null)
+                entry = entry.copy(artwork = null, artworkUrl = null, duration = null, elapsedTime = null)
             }
             entry = entry.copy(
                 title = info.string(Mrp.NP_TITLE) ?: entry.title,
@@ -326,7 +326,7 @@ class Ap2Session(
         // the device volunteers a fresh timing update, which it need not do
         // until playback state next changes.
         if (title != null && priorTitle != null && title != priorTitle) {
-            updated = updated.copy(duration = null, elapsedTime = null, artwork = null)
+            updated = updated.copy(duration = null, elapsedTime = null, artwork = null, artworkUrl = null)
         }
 
         if (image != null) updated = updated.copy(artwork = image)
@@ -346,8 +346,17 @@ class Ap2Session(
             album = metadata.string(Mrp.META_ALBUM) ?: updated.album,
             duration = duration,
             elapsedTime = elapsed ?: updated.elapsedTime,
+            artworkUrl = artworkUrl(metadata) ?: updated.artworkUrl,
         )
     }
+
+    /** Some apps send no picture, only where it is. */
+    private fun artworkUrl(metadata: ProtoMessage): String? =
+        listOfNotNull(
+            metadata.string(Mrp.META_ARTWORK_IDENTIFIER)
+                ?.replace("{w}", "1024")?.replace("{h}", "1024")?.replace("{c}", "bb")?.replace("{f}", "jpg"),
+            metadata.string(Mrp.META_ARTWORK_URL),
+        ).firstOrNull { it.startsWith("https://") && '{' !in it }
 
     private fun applyActiveClient(message: ProtoMessage?) {
         val client = message?.message(Mrp.SNPC_CLIENT) ?: return

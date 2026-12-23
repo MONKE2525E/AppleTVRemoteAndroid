@@ -257,8 +257,8 @@ TV-provided artwork takes precedence. Roku fetches the active channel icon from
 query/icon/<plugin-id>, caches it per channel, and retries failures after a minute.
 If the player omits its plugin ID, query/active-app supplies the channel identity.
 For on-demand playback, runtime supplies duration when duration is missing or zero.
-Image responses are bounded to 512 KiB. If artwork is unavailable, the installed
-app icon replaces the generic music placeholder. A Roku channel icon is not the
+Image responses are bounded to 512 KiB. If artwork is unavailable, the card is
+plain in the colour of the app's theme. A Roku channel icon is not the
 video thumbnail. Roku YouTube may omit video title, duration, position and video
 artwork from query/media-player; this feed cannot supply those missing details.
 No timer or video identity is invented.
@@ -364,6 +364,7 @@ When MRP does not provide artwork, the app may search the iTunes catalog using
 the current title and artist. It accepts only exact title and artist matches
 for music, caches successful images locally, and uses the result in playback
 notifications and `artworkChanged`. This sends those metadata fields to Apple.
-It cannot reliably identify YouTube videos or supply their thumbnails when the
-playing app does not expose them. Artwork requests and Samsung notification
+For the YouTube app it searches YouTube instead, which sends the title and channel to
+Google, and takes the thumbnail only when both match exactly. YouTube's search is not a
+documented API, so this can stop working. The card then falls back to a plain colour. Artwork requests and Samsung notification
 rendering still require verification on real hardware.
