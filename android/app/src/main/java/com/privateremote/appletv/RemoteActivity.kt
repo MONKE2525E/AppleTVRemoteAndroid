@@ -75,6 +75,12 @@ abstract class RemoteActivity : ReactActivity() {
     serviceBinder?.refreshPlaybackActivity()
   }
 
+  override fun onPause() {
+    // Leaving the app takes the finger off the button.
+    serviceBinder?.getController()?.endHold()
+    super.onPause()
+  }
+
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     serviceBinder?.refreshPlaybackActivity()

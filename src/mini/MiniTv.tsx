@@ -68,8 +68,8 @@ export function MiniTv({ remote, swipes, onRemote }: { remote: boolean; swipes: 
         </View>
         {capabilities?.volume ? (
           <View style={styles.volume}>
-            <RoundButton icon="volume_down" width={140} accessibilityLabel="Volume down" onPress={() => commands.pressButton('VOLUME_DOWN')} style={styles.fill} />
-            <RoundButton icon="volume_up" width={140} accessibilityLabel="Volume up" onPress={() => commands.pressButton('VOLUME_UP')} style={styles.fill} />
+            <RoundButton icon="volume_down" width={140} accessibilityLabel="Volume down" onPress={() => commands.pressButton('VOLUME_DOWN')} onHold={down => commands.followHold('VOLUME_DOWN', down)} style={styles.fill} />
+            <RoundButton icon="volume_up" width={140} accessibilityLabel="Volume up" onPress={() => commands.pressButton('VOLUME_UP')} onHold={down => commands.followHold('VOLUME_UP', down)} style={styles.fill} />
           </View>
         ) : null}
         <Button label="Now playing" kind="text" onPress={() => onRemote(false)} style={styles.back} />

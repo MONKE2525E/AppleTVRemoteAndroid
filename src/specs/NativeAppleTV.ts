@@ -41,7 +41,11 @@ export interface Spec extends TurboModule {
 
   // --- navigation / transport ---
   pressButton(name: string): Promise<void>;
+  /** A long press of a fixed length. */
   holdButton(name: string): Promise<void>;
+  /** Holds a button down until endHold. */
+  startHold(name: string): Promise<void>;
+  endHold(name: string): void;
   playPause(): Promise<void>;
   skipBy(seconds: CodegenTypes.Double): Promise<void>;
   seekTo(seconds: CodegenTypes.Double): Promise<void>;

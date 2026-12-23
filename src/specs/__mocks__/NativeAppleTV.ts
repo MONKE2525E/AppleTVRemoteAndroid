@@ -17,6 +17,8 @@ export default {
   setVolume: jest.fn(async () => {}),
   pressButton: jest.fn(async () => {}),
   holdButton: jest.fn(async () => {}),
+  startHold: jest.fn(async () => {}),
+  endHold: jest.fn(),
   playPause: jest.fn(async () => {}),
   skipBy: jest.fn(async () => {}),
   seekTo: jest.fn(async () => {}),

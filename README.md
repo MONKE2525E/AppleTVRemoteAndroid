@@ -94,6 +94,7 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
 - [ ] Companion Link pairing (PIN entry) succeeds and connects
 - [ ] AirPlay pairing for now-playing metadata (if prompted) succeeds
 - [ ] Touchpad feels like the physical Siri Remote's touch surface (not 4-way swipe)
+- [ ] Holding an arrow scrolls until the finger lifts, and stops there
 - [ ] The apps drawer opens with a swipe up from anywhere along the bottom of the touchpad, and closes with a flick down from anywhere on it
 - [ ] Holding rewind or fast forward opens the spin ring, and each turn skips the time it shows
 - [ ] Fold/unfold while connected preserves the connection and app state
@@ -122,8 +123,13 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
 - Add the **TV playback controls** widget from your launcher's widget picker to
   see available content details. Its play/pause button opens the remote and
   sends the command once the service binds.
-- Each touchpad swipe sends one directional step. Lift your finger before the
-  next swipe; dragging farther does not repeat navigation.
+- A short touchpad swipe sends one arrow. Swiping farther sends another for every `SWIPE_STEP` (110 dp)
+  after it, so a swipe across the whole pad is about three. Change that one number in
+  `src/remote/SwipePad.tsx` to tune it.
+- Holding an arrow keeps it down until you let go, and the TV scrolls (`startHold`/`endHold`). Apple TV,
+  Fire TV and Roku repeat a button that is down by themselves. Google TV gets repeated presses, and so
+  does volume on every TV. Leaving the app, disconnecting or pressing another button lets go. If the TV
+  can't be reached at that moment, its release is sent again for several minutes.
 - Holding still on the touchpad, or holding OK, sends a long select: the button goes down on the TV
   while your finger is still on the phone, and comes up a second later (`holdButton`). The TV gets a
   separate press and release: HID down/up on Apple TV, `START_LONG`/`END_LONG` on Google TV,

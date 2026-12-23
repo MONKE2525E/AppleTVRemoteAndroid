@@ -61,6 +61,7 @@ interface RoundButtonProps {
   accessibilityLabel: string;
   onPress?: () => void;
   onLongPress?: () => void;
+  onHold?: (down: boolean) => void;
   size?: number;
   iconSize?: number;
   /** Wider than tall makes a pill. */
@@ -73,12 +74,13 @@ interface RoundButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function RoundButton({ icon, accessibilityLabel, onPress, onLongPress, size = 56, iconSize = 24, width = size, fill = 'key', color = 'onKey', disabled, selected, haptic, style }: RoundButtonProps) {
+export function RoundButton({ icon, accessibilityLabel, onPress, onLongPress, onHold, size = 56, iconSize = 24, width = size, fill = 'key', color = 'onKey', disabled, selected, haptic, style }: RoundButtonProps) {
   const colors = useColors();
   return (
     <Press
       onPress={onPress}
       onLongPress={onLongPress}
+      onHold={onHold}
       disabled={disabled}
       selected={selected}
       haptic={haptic}
