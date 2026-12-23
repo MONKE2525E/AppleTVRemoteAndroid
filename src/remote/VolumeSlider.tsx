@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { runOnJS } from 'react-native-worklets';
 import { useStyles, type Colors } from '../theme/theme';
 import { Icon } from '../ui/Icon';
+import { ANY_DURATION } from '../ui/touch';
 
 /** Speakers drop commands that arrive faster than this. */
 const SEND_EVERY_MS = 120;
@@ -54,7 +55,7 @@ export function VolumeSlider({ volume, muted, onChange, label = 'Volume', small 
       'worklet';
       move(event.x, true);
     });
-  const tap = Gesture.Tap().onEnd((event, success) => {
+  const tap = Gesture.Tap().maxDuration(ANY_DURATION).onEnd((event, success) => {
     'worklet';
     if (success) move(event.x, true);
   });

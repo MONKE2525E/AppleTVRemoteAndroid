@@ -34,6 +34,8 @@ class FireTvRemoteTest {
             assertEquals("test-token", down.getHeader("X-Client-Token"))
             assertEquals("{\"keyActionType\":\"keyDown\"}", down.body.readUtf8())
             assertEquals("{\"keyActionType\":\"keyUp\"}", up.body.readUtf8())
+            // No new handshake between the two, which would stretch a tap into a hold.
+            assertEquals(down.sequenceNumber + 1, up.sequenceNumber)
         } finally { server.shutdown() }
     }
 

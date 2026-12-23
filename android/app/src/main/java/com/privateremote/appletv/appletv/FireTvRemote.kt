@@ -117,12 +117,20 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         }
         val path = "/v1/FireTV?action=$action"
         if (action.startsWith("dpad_") || action == "select") {
-            request(path, JSONObject().put("keyActionType", "keyDown"))
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { request(path, JSONObject().put("keyActionType", "keyUp")) }
+            suspend fun key(type: String) = request(path, JSONObject().put("keyActionType", type))
+            // A keyDown that timed out may still have landed, so the key is always released.
+            try { key("keyDown") }
+            catch (e: FireTvAuthenticationException) { throw e }
+            catch (e: Throwable) {
+                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { key("keyUp") } }.onFailure(e::addSuppressed)
+                throw e
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { key("keyUp") }
         } else request(path, method = "POST")
     }
 
-    private suspend fun request(path: String, body: JSONObject? = null, method: String = "POST", limit: Int = 65536): String = withContext(Dispatchers.IO) {
+    /** One per TV, so connections are reused: a new handshake between keyDown and keyUp made a tap last long enough to be a hold. */
+    private val socketFactory by lazy {
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
@@ -135,11 +143,14 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
                 fingerprint = actual
             }
         }
-        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
+    }
+
+    private suspend fun request(path: String, body: JSONObject? = null, method: String = "POST", limit: Int = 65536): String = withContext(Dispatchers.IO) {
         val urlHost = if (device.address.contains(':')) "[${device.address}]" else device.address
         val conn = URL("https://$urlHost:${device.port}$path").openConnection() as HttpsURLConnection
         try { closeOnCancellation({ conn.disconnect() }) {
-            conn.sslSocketFactory = ssl.socketFactory
+            conn.sslSocketFactory = socketFactory
             conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
             conn.connectTimeout = 4000
             conn.readTimeout = 4000
@@ -168,6 +179,8 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
                 }
                 bytes.toString("UTF-8")
             }
-        } } finally { conn.disconnect() }
+        } }
+        // Only a failed request drops its connection.
+        catch (e: Throwable) { conn.disconnect(); throw e }
     }
 }

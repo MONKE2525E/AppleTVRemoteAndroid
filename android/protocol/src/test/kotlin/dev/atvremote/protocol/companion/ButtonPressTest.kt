@@ -1,6 +1,8 @@
 package dev.atvremote.protocol.companion
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -18,6 +20,24 @@ class ButtonPressTest {
         job.cancel()
         job.join()
         assertEquals(listOf(true, false), events)
+    }
+
+    @Test fun `a tap releases without waiting for a slow TV to answer the press`() = runTest {
+        val events = mutableListOf<Pair<Boolean, Long>>()
+        pressAndRelease(0) { down ->
+            events.add(down to currentTime)
+            delay(800)
+        }
+        assertEquals(listOf(true to 0L, false to 0L), events)
+    }
+
+    @Test fun `a hold lasts its own length however slow the TV is`() = runTest {
+        val events = mutableListOf<Pair<Boolean, Long>>()
+        pressAndRelease(1000) { down ->
+            events.add(down to currentTime)
+            delay(3000.takeIf { down }?.toLong() ?: 100L)
+        }
+        assertEquals(listOf(true to 0L, false to 1000L), events)
     }
 
     @Test fun `a failed down acknowledgement still attempts release and preserves the error`() = runTest {

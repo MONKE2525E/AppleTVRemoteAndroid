@@ -5,6 +5,7 @@ import { runOnJS } from 'react-native-worklets';
 import { Icon } from '../ui/Icon';
 import { SHEET_COMMIT, SHEET_FLICK } from '../ui/motion';
 import { settleSheet, type SheetMotion } from '../ui/Sheet';
+import { ANY_DURATION } from '../ui/touch';
 
 export interface Pull {
   motion: SheetMotion;
@@ -34,7 +35,8 @@ export function usePull({ motion, onPull, onSettle }: Pull, enabled: boolean, pa
     .maxPointers(1)
     // A short pad, on a phone lying on its side, keeps most of its height for swipes.
     .hitSlop({ bottom: 0, height: Math.min(ZONE, padHeight / 3) })
-    .activeOffsetY(-10)
+    // Far enough that a thumb rolling on a skip button isn't taken for a pull.
+    .activeOffsetY(-20)
     .failOffsetY(12)
     // Thumbs swipe in an arc, so allow some drift.
     .failOffsetX([-40, 40])
@@ -66,7 +68,7 @@ export function PullHandle({ motion: { progress }, onPull, onSettle }: Pull) {
     onPull();
     onSettle(true);
   };
-  const tap = Gesture.Tap().onEnd((_event, success) => {
+  const tap = Gesture.Tap().maxDuration(ANY_DURATION).onEnd((_event, success) => {
     'worklet';
     if (success) runOnJS(open)();
   });

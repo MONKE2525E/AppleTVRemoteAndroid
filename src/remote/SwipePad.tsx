@@ -6,6 +6,7 @@ import { runOnJS } from 'react-native-worklets';
 import { appleTV } from '../appletv/client';
 import type { RemoteButton } from '../appletv/types';
 import { useStyles, type Colors } from '../theme/theme';
+import { ANY_DURATION } from '../ui/touch';
 
 const SWIPE_MIN = 24;
 const DOT = 96;
@@ -28,13 +29,15 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const touch = useSharedValue(0);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
-  const sent = useSharedValue(false);
+  const fromX = useSharedValue(0);
+  const fromY = useSharedValue(0);
 
   const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
 
   const tap = Gesture.Tap()
-    .maxDuration(350)
-    .maxDistance(14)
+    .maxDuration(ANY_DURATION)
+    // Up to where a swipe takes over, so no movement falls between the two.
+    .maxDistance(SWIPE_MIN)
     .onBegin(event => {
       'worklet';
       x.value = event.x;
@@ -53,25 +56,30 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const pan = Gesture.Pan()
     .maxPointers(1)
     .minDistance(SWIPE_MIN)
-    .onBegin(() => {
+    .onBegin(event => {
       'worklet';
-      sent.value = false;
+      fromX.value = event.x;
+      fromY.value = event.y;
+    })
+    // Starting means the finger has gone far enough, so the arrow goes now. The library's own
+    // translation restarts here, so the direction is measured from where the finger went down.
+    .onStart(event => {
+      'worklet';
+      x.value = event.x;
+      y.value = event.y;
+      touch.value = withTiming(1, { duration: 80 });
+      const dx = event.x - fromX.value;
+      const dy = event.y - fromY.value;
+      runOnJS(press)(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP');
     })
     .onUpdate(event => {
       'worklet';
       x.value = event.x;
       y.value = event.y;
-      const ax = Math.abs(event.translationX);
-      const ay = Math.abs(event.translationY);
-      if (sent.value || Math.max(ax, ay) < SWIPE_MIN) return;
-      sent.value = true;
-      touch.value = withTiming(1, { duration: 80 });
-      runOnJS(press)(ax > ay ? (event.translationX > 0 ? 'RIGHT' : 'LEFT') : event.translationY > 0 ? 'DOWN' : 'UP');
     })
     .onFinalize(() => {
       'worklet';
       touch.value = withTiming(0, { duration: 300 });
-      sent.value = false;
     });
 
   if (pull) pan.requireExternalGestureToFail(pull);

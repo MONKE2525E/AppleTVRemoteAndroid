@@ -172,11 +172,13 @@ test('one swipe is one direction, and the pad works without sight', async () => 
   const pan = jest.spyOn(Gesture, 'Pan');
   await render(<SwipePad />);
   const { handlers } = pan.mock.results[0].value;
-  handlers.onBegin({});
-  for (const distance of [10, 25, 60, 250]) handlers.onUpdate({ x: 0, y: 0, translationX: distance, translationY: 0 });
+  // The arrow goes as the swipe starts, measured from where the finger went down, however short.
+  handlers.onBegin({ x: 100, y: 100 });
+  handlers.onStart({ x: 126, y: 100 });
+  for (const to of [160, 350]) handlers.onUpdate({ x: to, y: 100 });
   handlers.onFinalize({});
-  handlers.onBegin({});
-  handlers.onUpdate({ x: 0, y: 0, translationX: 0, translationY: -60 });
+  handlers.onBegin({ x: 100, y: 100 });
+  handlers.onStart({ x: 82, y: 81 });
   expect(jest.mocked(NativeAppleTV.pressButton).mock.calls).toEqual([['RIGHT'], ['UP']]);
   const pad = tree.root.findAll(n => n.props.accessibilityLabel === 'Touchpad' && n.props.onAccessibilityAction)[0];
   pad.props.onAccessibilityAction({ nativeEvent: { actionName: 'left' } });
