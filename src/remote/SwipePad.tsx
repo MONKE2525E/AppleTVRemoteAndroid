@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -43,9 +43,15 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
 
   const sending = useRef<Promise<unknown>>(Promise.resolve());
   const swipe = useCallback((name: RemoteButton) => { sending.current = appleTV.pressButton(name); }, []);
+  /** Counts touches, so arrows still waiting from an earlier one can't follow what a newer one sends. */
+  const touches = useRef(0);
+  const newTouch = useCallback(() => { touches.current++; }, []);
+  useEffect(() => newTouch, [newTouch]);
   const step = useCallback((name: RemoteButton) => {
     const expires = Date.now() + STEP_EXPIRES_MS;
-    sending.current = sending.current.then(() => (Date.now() < expires ? appleTV.pressButton(name) : undefined));
+    const mine = touches.current;
+    sending.current = sending.current.then(() =>
+      (touches.current === mine && Date.now() < expires ? appleTV.pressButton(name) : undefined));
   }, []);
 
   const hold = useCallback(() => {
@@ -87,6 +93,7 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
     .minDistance(SWIPE_MIN)
     .onBegin(event => {
       'worklet';
+      runOnJS(newTouch)();
       fromX.value = event.x;
       fromY.value = event.y;
     })
