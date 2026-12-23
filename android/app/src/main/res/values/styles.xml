@@ -9,4 +9,13 @@
         <item name="colorControlActivated">@color/accent</item>
     </style>
 
+    <!-- Only the sheet is drawn, and it brings its own scrim and motion. -->
+    <style name="MiniRemoteTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
 </resources>

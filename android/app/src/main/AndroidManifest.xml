@@ -51,6 +51,16 @@
         </intent-filter>
       </activity>
 
+      <!-- Opened from the notifications. Its own task, so it leaves whatever is open where it was. -->
+      <activity
+        android:name=".MiniRemoteActivity"
+        android:theme="@style/MiniRemoteTheme"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:taskAffinity="${applicationId}.mini"
+        android:excludeFromRecents="true"
+        android:windowSoftInputMode="adjustResize"
+        android:exported="false" />
+
       <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
         <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
       </provider>

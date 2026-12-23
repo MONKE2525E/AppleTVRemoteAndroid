@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { deviceKind, displayKind } from '../appletv/deviceKinds';
 import { readJson, writeJson } from '../appletv/persist';
 import type { AppleTVDeviceInfo } from '../appletv/types';
+import type { PhoneAudioState } from './phoneAudio';
 import { audioPort, systemOf, type SpeakerSystem } from './receivers';
 
 /** What a saved group keeps of a device: enough to draw it, and to reach it before the network has been searched. */
@@ -50,6 +51,39 @@ export const homeTheaterSpeakers = (group: SpeakerGroup, receivers: AppleTVDevic
  */
 export const onlyPlaysAlone = (device: AppleTVDeviceInfo, receivers: AppleTVDeviceInfo[]) =>
   deviceKind(device) === 'apple_tv' && receivers.some(({ playsThrough }) => playsThrough === device.name);
+
+/** Why a speaker can't play together with others, or null when it can. */
+export function whyAlone(device: AppleTVDeviceInfo, receivers: AppleTVDeviceInfo[]): string | null {
+  if (displayKind(device) === 'cast_group') return 'Only plays alone, because it was made in Google Home';
+  return onlyPlaysAlone(device, receivers) ? 'Only plays alone, because HomePods are its speakers' : null;
+}
+
+/**
+ * What plays once `device` joins, or leaves if it was in. A saved group stays as it was saved.
+ * Null while the network hasn't said where one of the others is.
+ */
+export function mixAfter(state: PhoneAudioState, device: AppleTVDeviceInfo, known: AppleTVDeviceInfo[]): Mix | null {
+  const group = groups.find(({ id }) => id === state.id);
+  const inMix = state.speakers.some(({ id }) => id === device.id);
+  const levels = inMix ? state.speakers.filter(({ id }) => id !== device.id) : [...state.speakers, { id: device.id, volume: 1 }];
+  const all: AppleTVDeviceInfo[] = [device, ...known, ...(group?.speakers ?? [])];
+  const speakers = levels.flatMap(({ id, volume }) => {
+    const found = all.find(each => each.id === id);
+    return found ? [{ found, volume }] : [];
+  });
+  if (speakers.length === 0 || speakers.length < levels.length) return null;
+  // Without a group, it goes by the first speaker.
+  const first = speakers.find(({ found }) => found.id === state.id) ?? speakers[0];
+  const added = group ? speakers.filter(({ found }) => !group.speakers.some(({ id }) => id === found.id)).length : speakers.length - 1;
+  const name = group?.name ?? first.found.name;
+  return {
+    id: group?.id ?? first.found.id,
+    name: added > 0 ? `${name} + ${added}` : name,
+    system: state.system,
+    volume: state.volume,
+    speakers: speakers.map(({ found, volume }) => mixSpeaker(found, volume)),
+  };
+}
 
 /** Uses the addresses the network reports now. Saved ones may be old. */
 export function mixOf(group: SpeakerGroup, receivers: AppleTVDeviceInfo[]): Mix {

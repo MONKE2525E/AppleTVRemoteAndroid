@@ -60,8 +60,8 @@ export function SpeakerPad({ device, space }: { device: AppleTVDeviceInfo; space
 }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
-  chip: { height: 44, marginTop: 20, paddingLeft: 14, paddingRight: 18, backgroundColor: c.surfaceContainerHigh },
-  chipOn: { backgroundColor: c.primary },
+  chip: { height: 44, marginTop: 20, paddingLeft: 14, paddingRight: 18, borderWidth: 1.5, borderColor: c.outline, backgroundColor: c.surfaceContainerHigh },
+  chipOn: { borderColor: c.primary, backgroundColor: c.primary },
   chipContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   art: { backgroundColor: c.primaryContainer, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
