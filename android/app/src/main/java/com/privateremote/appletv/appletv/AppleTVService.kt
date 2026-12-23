@@ -52,6 +52,7 @@ class AppleTVService : MediaSessionService() {
         override fun run() {
             refreshLiveUpdate()
             if (PlaybackLiveUpdate.isPlaying(widgetPlayback)) mainHandler.postDelayed(this, 5_000)
+            else liveUpdate.remaining?.let { mainHandler.postDelayed(this, it) }
         }
     }
 
@@ -107,7 +108,7 @@ class AppleTVService : MediaSessionService() {
             if (scope == null) result.set(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
             else scope.launch {
                 val code = try {
-                    if (!PlaybackLiveUpdate.isPlaying(widgetPlayback) || (!supportsSeek && !rokuTransport)) {
+                    if (!liveUpdate.visible || (!supportsSeek && !rokuTransport)) {
                         SessionError.ERROR_INVALID_STATE
                     } else when (command.customAction) {
                         backCommand.customAction -> {
@@ -211,7 +212,7 @@ class AppleTVService : MediaSessionService() {
         if (action == PlaybackLiveUpdate.ACTION_DISMISS) {
             liveUpdate.dismiss()
             refreshLiveUpdate()
-        } else if (PlaybackLiveUpdate.isPlaying(widgetPlayback) && deviceLabel != null) {
+        } else if (liveUpdate.visible && deviceLabel != null) {
             if (action != null) {
                 // A notification interaction permits starting the foreground service again.
                 foregroundStartDeferred = false
@@ -222,6 +223,7 @@ class AppleTVService : MediaSessionService() {
                 runCatching {
                     when (action) {
                         PlaybackLiveUpdate.ACTION_PAUSE -> c?.setPlaying(false)
+                        PlaybackLiveUpdate.ACTION_PLAY -> c?.setPlaying(true)
                         PlaybackLiveUpdate.ACTION_BACK -> if (rokuTransport) c?.pressButton("REWIND") else if (supportsSeek) c?.skipBy(-10.0)
                         PlaybackLiveUpdate.ACTION_FORWARD -> if (rokuTransport) c?.pressButton("FAST_FORWARD") else if (supportsSeek) c?.skipBy(10.0)
                     }
@@ -269,7 +271,7 @@ class AppleTVService : MediaSessionService() {
             foregroundStartDeferred = false
             manager.cancel(PlaybackLiveUpdate.ID)
             manager.cancel(PlaybackLiveUpdate.MEDIA_ID)
-            // End the system media session as well, so retained paused metadata cannot
+            // End the system media session as well, so retained metadata cannot
             // keep a Samsung Now Bar player alive after the activity has been removed.
             mediaSession?.release()
             mediaSession = null

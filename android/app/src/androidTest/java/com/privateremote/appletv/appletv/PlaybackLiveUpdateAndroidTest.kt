@@ -35,7 +35,7 @@ class PlaybackLiveUpdateAndroidTest {
         val activity = PlaybackLiveUpdate(context)
         for (state in PlaybackState.entries.filter { it != PlaybackState.PLAYING }) {
             activity.update(NowPlaying(title = "Retained title", playbackState = state))
-            assertNull("Must hide for $state", activity.build("Living room", true))
+            assertNull("Must not appear for $state", activity.build("Living room", true))
         }
         activity.update(NowPlaying(title = "Test movie", playbackState = PlaybackState.PLAYING, duration = 1800.0, elapsedTime = 60.0))
         assertNull(activity.build(null, true))
@@ -176,14 +176,13 @@ class PlaybackLiveUpdateAndroidTest {
                 shell("cmd statusbar expand-notifications")
                 active()!!.actions.single { it.title == "Pause" }.actionIntent.send()
                 assertTrue("Pause reached TV protocol", pausedCommand.await(5, TimeUnit.SECONDS))
-                awaitCondition { active() == null }
-                assertEquals(false, binder!!.mediaDiagnostics()["playbackForeground"])
+                awaitCondition { active()?.actions?.any { it.title == "Play" } == true }
+                assertEquals("The card stays to resume from", true, binder!!.mediaDiagnostics()["playbackForeground"])
                 shell("cmd statusbar expand-notifications")
                 Thread.sleep(1000)
                 screenshot("after-paused")
-                awaitCondition { mediaActivity() == null }
                 state.set("play")
-                awaitCondition { active() != null && mediaActivity() != null }
+                awaitCondition { active()?.actions?.any { it.title == "Pause" } == true }
                 // Exercise the same session command Samsung's Now Bar media control sends,
                 // rather than testing only our notification action PendingIntent.
                 val nextToken = mediaActivity()!!.extras.getParcelable<android.media.session.MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION)!!
@@ -191,7 +190,7 @@ class PlaybackLiveUpdateAndroidTest {
                 awaitCondition { systemController.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
                 assertEquals("TV playback must be advertised as remote, not phone audio", android.media.session.MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE, systemController.playbackInfo.playbackType)
                 systemController.transportControls.pause()
-                awaitCondition { state.get() == "pause" && active() == null && mediaActivity() == null }
+                awaitCondition { state.get() == "pause" && active()?.actions?.any { it.title == "Play" } == true }
                 state.set("play")
                 awaitCondition { active() != null && mediaActivity() != null }
                 state.set("stop")

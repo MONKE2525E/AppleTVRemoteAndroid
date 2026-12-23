@@ -263,8 +263,9 @@ video thumbnail. Roku YouTube may omit video title, duration, position and video
 artwork from query/media-player; this feed cannot supply those missing details.
 No timer or video identity is invented.
 
-Only the explicit PLAYING state qualifies. The notification and session end on
-pause, stop or disconnect. Retained metadata cannot keep the Now Bar alive.
+The card comes when something starts playing and stays for 30 minutes while it is
+paused, so it can be resumed from there (`PlaybackCard`). It ends on stop or
+disconnect. What was already paused when the phone connected gets no card.
 Dismissal suppresses the activity until the next playback session or content
 change. Settings > Playback diagnostics shows TV timing and system notification
 state for hardware troubleshooting.
@@ -284,7 +285,7 @@ PlaybackLiveUpdateAndroidTest checks eligibility, dismissal and bitmap decoding.
 Its integration test runs the controller/service against a Roku HTTP fixture,
 verifies that only the media notification is posted, checks platform duration and
 artwork, sends the platform session's rewind/fast-forward custom actions and
-Pause, and checks removal on pause, stop and disconnect. Emulator verification
+Pause, and checks that the card stays on pause and goes on stop and disconnect. Emulator verification
 covers the system media card. The user confirmed the preceding APK appears in
 Samsung's Now Bar; physical Apple TV and this revision's Samsung rendering still
 require hardware verification.
@@ -293,11 +294,14 @@ require hardware verification.
 
 Tapping the media card, the Live Update or the phone audio notification opens a small
 sheet over whatever is on screen (`MiniRemoteActivity`, `src/mini/`). For a TV it shows
-what is playing, and **Remote** switches it to a d-pad with Back, Home, play/pause and
-volume. For phone audio it has the volume, saved groups and every speaker. **+** adds
+what is playing, and **Remote** switches it to the touchpad or arrows, as set for the
+full remote, with Back, Home, play/pause and volume. For phone audio it has the volume, saved groups and every speaker. **+** adds
 one to what is playing. Picking a row moves the sound there, and the old speakers stop
-before the new ones start. AirPlay and Cast are never mixed. The icon beside the title
-opens the full app.
+before the new ones start. AirPlay and Cast are never mixed.
+
+Pulling the sheet up opens the full app. For a TV, a short pull opens the remote first
+and a longer or faster one goes to the app. The phone audio list scrolls, so there the
+pull starts at the title.
 
 The card has no button for it, because Android blocks a media session's custom action
 from opening a window while the app is in the background. The card's output menu

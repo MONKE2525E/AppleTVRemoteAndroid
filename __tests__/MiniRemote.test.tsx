@@ -5,6 +5,7 @@ import { appleTVStore } from '../src/appletv/store';
 import type { AppleTVDeviceInfo } from '../src/appletv/types';
 import { deleteGroup, mixAfter, saveGroup, toGroupSpeaker, whyAlone } from '../src/speakers/groups';
 import NativePhoneAudio from '../src/specs/NativePhoneAudio';
+import { pullStep } from '../src/ui/Sheet';
 
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
@@ -110,5 +111,21 @@ describe('the speakers after a change', () => {
     // Its saved address does while the network is still being searched.
     expect(mixAfter(state, office, [])).toMatchObject({ id: 'group:1', name: 'Work + 1', speakers: [{ id: 'k' }, { id: 'of' }] });
     await act(() => deleteGroup('group:1'));
+  });
+});
+
+describe('pulling the sheet up', () => {
+  test('goes to the remote first, and to the app when pulled further or flicked hard', () => {
+    expect(pullStep(20, 0, 2)).toBe(-1);
+    expect(pullStep(80, -100, 2)).toBe(0);
+    expect(pullStep(30, -900, 2)).toBe(0);
+    expect(pullStep(220, 0, 2)).toBe(1);
+    expect(pullStep(60, -2600, 2)).toBe(1);
+  });
+
+  test('changes nothing when the finger comes back down, or when there is nowhere to go', () => {
+    expect(pullStep(220, 900, 2)).toBe(-1);
+    expect(pullStep(300, -3000, 0)).toBe(-1);
+    expect(pullStep(80, 0, 1)).toBe(0);
   });
 });

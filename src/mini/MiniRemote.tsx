@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, StatusBar, StyleSheet } from 'react-native';
+import { BackHandler, StatusBar, StyleSheet, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isMediaTarget } from '../appletv/deviceKinds';
 import { useAppleTV } from '../appletv/useAppleTV';
-import { loadThemePreferences } from '../settings/preferences';
+import { loadThemePreferences, useInputMode } from '../settings/preferences';
 import { closePanels, openPanel } from '../shell/panels';
 import { SpeakerPicker } from '../speakers/PhoneAudioPanel';
 import NativeAppSettings from '../specs/NativeAppSettings';
 import { ThemeProvider } from '../theme/theme';
-import { RoundButton } from '../ui/Button';
 import { Sheet, SheetScroll, useSheetMotion } from '../ui/Sheet';
 import { MiniTv } from './MiniTv';
 
@@ -46,6 +46,8 @@ function MiniSheet({ mode }: { mode: Mode }) {
   const [remote, setRemote] = useState(false);
   const audio = mode === 'phoneAudio';
   const device = connection.state === 'disconnected' ? null : connection.device;
+  const swipes = useInputMode() !== 'buttons';
+  const window = useWindowDimensions();
 
   useEffect(() => {
     if (open) return;
@@ -68,16 +70,25 @@ function MiniSheet({ mode }: { mode: Mode }) {
     NativeAppSettings.openApp();
   };
 
+  const whole = { label: 'Open TV Remote', onPull: openApp };
+  const hasRemote = !audio && !remote && connection.state === 'connected' && !isMediaTarget(connection.device);
+  const pull = {
+    steps: hasRemote ? [{ label: 'Remote', onPull: () => setRemote(true) }, whole] : [whole],
+    // On a phone lying on its side it has to scroll.
+    anywhere: !audio && !remote && window.height > 480,
+    titleOnly: remote && swipes,
+  };
+
   return (
     <Sheet
       title={audio ? 'Phone audio' : device?.name ?? 'TV Remote'}
       motion={motion}
       open={open}
       onClose={() => setOpen(false)}
-      trailing={<RoundButton icon="open_in_new" size={48} fill={null} color="onSurfaceVariant" accessibilityLabel="Open TV Remote" onPress={openApp} />}
+      pull={pull}
     >
       <SheetScroll contentContainerStyle={[styles.content, audio ? styles.pull : null, { paddingBottom: 20 + insets.bottom }]}>
-        {audio ? <SpeakerPicker mini /> : <MiniTv remote={remote} onRemote={setRemote} />}
+        {audio ? <SpeakerPicker mini /> : <MiniTv remote={remote} swipes={swipes} onRemote={setRemote} />}
       </SheetScroll>
     </Sheet>
   );
