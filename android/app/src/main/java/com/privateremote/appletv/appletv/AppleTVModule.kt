@@ -147,11 +147,11 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
 
     // Pressing something else lets go of what was held, instead of waiting for it. Done before launching, in the order of the touches.
     override fun pressButton(name: String, promise: Promise) {
-        endHold()
+        controller()?.endHold()
         launchPromise(promise) { requireController().pressButton(name) }
     }
     override fun holdButton(name: String, promise: Promise) {
-        endHold()
+        controller()?.endHold()
         launchPromise(promise) { requireController().holdButton(name) }
     }
     override fun startHold(name: String, promise: Promise) {
@@ -162,7 +162,7 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
         }
         launchPromise(promise) { hold() }
     }
-    override fun endHold() { controller()?.endHold() }
+    override fun endHold(name: String) { controller()?.endHold(name) }
     override fun playPause(promise: Promise) = launchPromise(promise) { requireController().playPause() }
     override fun skipBy(seconds: Double, promise: Promise) = launchPromise(promise) {
         requireController().skipBy(seconds)

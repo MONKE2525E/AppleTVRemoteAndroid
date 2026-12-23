@@ -132,6 +132,8 @@ class AppleTVController(
     private val volumeGate = Mutex()
     private val buttonGate = Mutex()
     private val held = HeldButton()
+    /** Releases still being sent, by button. */
+    private val releases = ConcurrentHashMap<String, Job>()
     private val textFocusGate = TextFocusGate()
 
     private var discoveryJob: Job? = null
@@ -1257,18 +1259,19 @@ class AppleTVController(
      * Returns the sending, which can come later. The hold itself starts now, so that an [endHold] that follows always ends it.
      */
     fun startHold(name: String): suspend () -> Unit {
-        val lifted = held.start()
+        val lifted = held.start(name)
         return {
             if (currentDevice?.isGoogleTv == true || name.startsWith("VOLUME")) repeatUntil(lifted) { pressButton(name) }
             else {
-                val sent = buttonGate.withLock { !lifted.isCompleted.also { over -> if (!over) hold(name) { waitFor(lifted) } } }
+                val sent = buttonGate.withLock { !lifted.isCompleted.also { over -> if (!over) hold(name, follow = true) { waitFor(lifted) } } }
                 // Over before an earlier press was out of the way: it still counts as one press.
                 if (!sent) pressButton(name)
             }
         }
     }
 
-    fun endHold() { held.end() }
+    /** Ends the hold of [name], or of whatever is held. */
+    fun endHold(name: String? = null) { held.end(name) }
 
     /** Gives a held button the time to come up while there is still a connection. */
     private suspend fun letGo() {
@@ -1279,11 +1282,13 @@ class AppleTVController(
      * A TV may not notice that the phone dropped off the network, and would keep repeating a button that is down.
      * So when a hold fails, its release is sent until it arrives, for as long as this TV is the one in use.
      */
-    private suspend fun keepReleasing(release: suspend () -> Unit, block: suspend () -> Unit) {
+    private suspend fun keepReleasing(name: String, release: suspend () -> Unit, block: suspend () -> Unit) {
         val device = currentDevice?.credentialKey
+        // A late release would cut this hold short, and it ends with one of its own.
+        releases.remove(name)?.cancel()
         try { block() } catch (e: Exception) {
             val lost = e is IOException || e is ProtocolException
-            if (lost && e !is FireTvAuthenticationException && e !is RokuHttpException) scope.launch {
+            if (lost && e !is FireTvAuthenticationException && e !is RokuHttpException) releases[name] = scope.launch {
                 repeat(RELEASE_TRIES) {
                     delay(RELEASE_EVERY_MS)
                     if (currentDevice != null && currentDevice?.credentialKey != device) return@launch
@@ -1298,21 +1303,21 @@ class AppleTVController(
      * Keeps a button down on the TV until [until] returns. When the connection is replaced on the way,
      * a hold that is already over is only let go of, so it never happens a second time.
      */
-    private suspend fun hold(name: String, until: suspend () -> Unit) {
+    private suspend fun hold(name: String, follow: Boolean = false, until: suspend () -> Unit) {
         var over = false
         val held: suspend () -> Unit = { until(); over = true }
         val fire = fireTv
         val r = roku
         if (currentDevice?.isGoogleTv == true) {
             val key = googleTvKey(name)
-            keepReleasing({ googleTv!!.release(key) }) { googleCommand { if (over) release(key) else hold(key, held) } }
-        } else if (fire != null) keepReleasing({ fire.release(name) }) { fireRequest(fire) { hold(name, held) } }
-        else if (r != null) keepReleasing({ r.release(name) }) { rokuSend(r) { if (over) release(name) else hold(name, held) } }
+            keepReleasing(name, { googleTv!!.release(key) }) { googleCommand { if (over) release(key) else hold(key, held) } }
+        } else if (fire != null) keepReleasing(name, { fire.release(name) }) { fireRequest(fire) { hold(name, follow, held) } }
+        else if (r != null) keepReleasing(name, { r.release(name) }) { rokuSend(r) { if (over) release(name) else hold(name, follow, held) } }
         else if (currentDevice?.kind in listOf(DeviceKind.CAST, DeviceKind.HOMEPOD, DeviceKind.AIRPLAY)) {
             throw UnsupportedOperationException("Speakers have no buttons to hold")
         } else {
             val button = buttonFromName(name)
-            keepReleasing({ remote!!.buttonUp(button) }) { command { if (over) buttonUp(button) else hold(button, held) } }
+            keepReleasing(name, { remote!!.buttonUp(button) }) { command { if (over) buttonUp(button) else hold(button, held) } }
         }
     }
 
@@ -1515,7 +1520,7 @@ class AppleTVController(
         const val CAST_STEP = 0.05
         /** TVs take half a second or more for a hold. */
         const val HOLD_MS = 1_000L
-        const val RELEASE_TRIES = 30
+        const val RELEASE_TRIES = 150
         const val RELEASE_EVERY_MS = 2_000L
         const val HOLD_THROTTLE_NANOS = 12_000_000L
     }

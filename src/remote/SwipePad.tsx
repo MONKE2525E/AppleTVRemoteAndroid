@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -12,6 +12,8 @@ import { ANY_DURATION, LONG_PRESS_MS } from '../ui/touch';
 const SWIPE_MIN = 24;
 /** How much farther a swipe goes for each arrow after the first. Lower is more sensitive. */
 const SWIPE_STEP = 110;
+/** Arrows after the first that a slow TV hasn't got to by then are dropped, so it doesn't go on after the finger lifts. */
+const STEP_EXPIRES_MS = 500;
 const DOT = 96;
 
 const DIRECTIONS: Record<string, RemoteButton> = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT' };
@@ -38,6 +40,13 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const sideways = useSharedValue(false);
 
   const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
+
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const swipe = useCallback((name: RemoteButton) => { sending.current = appleTV.pressButton(name); }, []);
+  const step = useCallback((name: RemoteButton) => {
+    const expires = Date.now() + STEP_EXPIRES_MS;
+    sending.current = sending.current.then(() => (Date.now() < expires ? appleTV.pressButton(name) : undefined));
+  }, []);
 
   const hold = useCallback(() => {
     triggerHaptic('heavy');
@@ -91,9 +100,10 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
       const dx = event.x - fromX.value;
       const dy = event.y - fromY.value;
       sideways.value = Math.abs(dx) > Math.abs(dy);
-      runOnJS(press)(sideways.value ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP');
-      fromX.value = event.x;
-      fromY.value = event.y;
+      runOnJS(swipe)(sideways.value ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP');
+      // Later arrows count from where this one was due, not from wherever the first touch event past it happened to be.
+      fromX.value += Math.sign(dx) * SWIPE_MIN;
+      fromY.value += Math.sign(dy) * SWIPE_MIN;
     })
     // Keeps to the first arrow's axis, so a thumb's arc doesn't turn a corner. Going back the same way steps back.
     .onUpdate(event => {
@@ -106,7 +116,7 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
       if (steps === 0) return;
       from.value += steps * SWIPE_STEP;
       const button = sideways.value ? (steps > 0 ? 'RIGHT' : 'LEFT') : steps > 0 ? 'DOWN' : 'UP';
-      for (let i = 0; i < Math.abs(steps); i++) runOnJS(press)(button);
+      for (let i = 0; i < Math.abs(steps); i++) runOnJS(step)(button);
     })
     .onFinalize(() => {
       'worklet';

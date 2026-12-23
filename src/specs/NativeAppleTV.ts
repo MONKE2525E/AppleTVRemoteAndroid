@@ -45,7 +45,7 @@ export interface Spec extends TurboModule {
   holdButton(name: string): Promise<void>;
   /** Holds a button down until endHold. */
   startHold(name: string): Promise<void>;
-  endHold(): void;
+  endHold(name: string): void;
   playPause(): Promise<void>;
   skipBy(seconds: CodegenTypes.Double): Promise<void>;
   seekTo(seconds: CodegenTypes.Double): Promise<void>;

@@ -71,10 +71,10 @@ class RokuRemote(private val device: AppleTvDevice, private val ecpPort: Int = 8
     suspend fun press(name: String) { request("keypress/${key(name)}", "POST") }
 
     /** Keeps a key down until [until] returns. */
-    suspend fun hold(name: String, until: suspend () -> Unit) {
+    suspend fun hold(name: String, follow: Boolean = false, until: suspend () -> Unit) {
         val key = key(name)
         // A keydown that failed on the way back may still have landed.
-        holdKey(until, down = { request("keydown/$key", "POST") }, up = { release(name) }) { it !is RokuNotDelivered && it !is RokuHttpException }
+        holdKey(follow, until, down = { request("keydown/$key", "POST") }, up = { release(name) }) { it !is RokuNotDelivered && it !is RokuHttpException }
     }
 
     /** Goes out even after [close], because a key that stays down keeps repeating on the TV. */

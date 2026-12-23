@@ -128,8 +128,8 @@ the TV reports, touch throughput, frame rate, and the current layout and hinge.
   `src/remote/SwipePad.tsx` to tune it.
 - Holding an arrow keeps it down until you let go, and the TV scrolls (`startHold`/`endHold`). Apple TV,
   Fire TV and Roku repeat a button that is down by themselves. Google TV gets repeated presses, and so
-  does volume on every TV. Leaving the app, disconnecting or pressing another button lets go. If a Fire TV
-  or Roku can't be reached at that moment, its release is sent again for about a minute.
+  does volume on every TV. Leaving the app, disconnecting or pressing another button lets go. If the TV
+  can't be reached at that moment, its release is sent again for several minutes.
 - Holding still on the touchpad, or holding OK, sends a long select: the button goes down on the TV
   while your finger is still on the phone, and comes up a second later (`holdButton`). The TV gets a
   separate press and release: HID down/up on Apple TV, `START_LONG`/`END_LONG` on Google TV,

@@ -180,7 +180,7 @@ test.each(['Up', 'Down', 'Left', 'Right'])('holding %s keeps it down until the f
   expect(jest.mocked(NativeAppleTV.startHold).mock.calls).toEqual([[label.toUpperCase()]]);
   expect(NativeAppleTV.endHold).not.toHaveBeenCalled();
   await act(async () => { controls(label)[0].props.onHold(false); });
-  expect(NativeAppleTV.endHold).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(NativeAppleTV.endHold).mock.calls).toEqual([[label.toUpperCase()]]);
   expect(NativeAppleTV.pressButton).not.toHaveBeenCalled();
 });
 
@@ -266,18 +266,36 @@ test('a swipe across the pad is a few arrows, along one axis, and going back ste
   const pan = jest.spyOn(Gesture, 'Pan');
   await render(<SwipePad />);
   const { handlers } = pan.mock.results[0].value;
-  const sent = () => jest.mocked(NativeAppleTV.pressButton).mock.calls.splice(0).flat();
+  const sent = async () => {
+    await act(async () => { await new Promise<void>(resolve => { setImmediate(() => resolve()); }); });
+    return jest.mocked(NativeAppleTV.pressButton).mock.calls.splice(0).flat();
+  };
   handlers.onBegin({ x: 20, y: 200 });
   handlers.onStart({ x: 46, y: 200 });
   for (let x = 50; x <= 340; x += 10) handlers.onUpdate({ x, y: 200 + x });
-  expect(sent()).toEqual(['RIGHT', 'RIGHT', 'RIGHT']);
+  expect(await sent()).toEqual(['RIGHT', 'RIGHT', 'RIGHT']);
   for (let x = 340; x >= 150; x -= 10) handlers.onUpdate({ x, y: 200 });
-  expect(sent()).toEqual(['LEFT']);
-  // One big jump counts the same as many small ones.
+  expect(await sent()).toEqual(['LEFT']);
+  // A fast one that skips most of the way counts the same.
   handlers.onBegin({ x: 200, y: 400 });
-  handlers.onStart({ x: 200, y: 370 });
+  handlers.onStart({ x: 200, y: 290 });
   handlers.onUpdate({ x: 200, y: 140 });
-  expect(sent()).toEqual(['UP', 'UP', 'UP']);
+  expect(await sent()).toEqual(['UP', 'UP', 'UP']);
+});
+
+test('arrows a slow TV has not got to are dropped', async () => {
+  const pan = jest.spyOn(Gesture, 'Pan');
+  const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+  let answer!: () => void;
+  jest.mocked(NativeAppleTV.pressButton).mockReturnValueOnce(new Promise<void>(resolve => { answer = resolve; }));
+  await render(<SwipePad />);
+  const { handlers } = pan.mock.results[0].value;
+  handlers.onBegin({ x: 20, y: 200 });
+  handlers.onStart({ x: 46, y: 200 });
+  handlers.onUpdate({ x: 340, y: 200 });
+  now.mockReturnValue(2000);
+  await act(async () => { answer(); await new Promise<void>(resolve => { setImmediate(() => resolve()); }); });
+  expect(jest.mocked(NativeAppleTV.pressButton).mock.calls).toEqual([['RIGHT']]);
 });
 
 const motionAt = (progress: number) => ({ progress: { value: progress }, height: { value: 100 }, target: { value: Math.round(progress) } }) as unknown as SheetMotion;

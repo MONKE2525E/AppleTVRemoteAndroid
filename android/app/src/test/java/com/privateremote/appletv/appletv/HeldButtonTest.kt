@@ -18,9 +18,10 @@ import java.io.IOException
 class HeldButtonTest {
     @Test fun `a new hold ends the one before it, and ending twice does nothing`() {
         val held = HeldButton()
-        val first = held.start()
-        val second = held.start()
+        val first = held.start("RIGHT")
+        val second = held.start("DOWN")
         assertTrue(first.isCompleted)
+        assertFalse(held.end("RIGHT"))
         assertFalse(second.isCompleted)
         assertTrue(held.end())
         assertTrue(second.isCompleted)
@@ -56,9 +57,9 @@ class HeldButtonTest {
         assertTrue(testScheduler.currentTime < 121_000)
     }
 
-    private fun TestScope.hold(log: MutableList<String>, holdMs: Long, answerMs: Long, failure: Throwable? = null, landed: Boolean = true) = launch {
+    private fun TestScope.hold(log: MutableList<String>, holdMs: Long, answerMs: Long, failure: Throwable? = null, landed: Boolean = true, follow: Boolean = true) = launch {
         val error = runCatching {
-            holdKey({ delay(holdMs) }, { log.add("down ${testScheduler.currentTime}"); delay(answerMs); failure?.let { throw it } },
+            holdKey(follow, { delay(holdMs) }, { log.add("down ${testScheduler.currentTime}"); delay(answerMs); failure?.let { throw it } },
                 { log.add("up ${testScheduler.currentTime}") }) { landed }
         }.exceptionOrNull()
         if (error !is CancellationException) assertSame(failure, error)
@@ -76,6 +77,13 @@ class HeldButtonTest {
         hold(log, 200, 900)
         advanceUntilIdle()
         assertEquals(listOf("down 0", "up 200", "up 900"), log)
+    }
+
+    @Test fun `the time a new connection takes does not come off a long press`() = runTest {
+        val log = mutableListOf<String>()
+        hold(log, 1_000, 800, follow = false)
+        advanceUntilIdle()
+        assertEquals(listOf("down 0", "up 1800"), log)
     }
 
     @Test fun `a press that may have landed is let go of, and one that did not is left alone`() = runTest {
@@ -101,7 +109,7 @@ class HeldButtonTest {
     @Test fun `a request that blocks its thread does not hold up the release`() = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
         val answered = java.util.concurrent.atomic.AtomicBoolean()
         val early = java.util.concurrent.atomic.AtomicBoolean()
-        holdKey({ delay(100) }, { Thread.sleep(1_000); answered.set(true) }, { if (!answered.get()) early.set(true) }) { true }
+        holdKey(true, { delay(100) }, { Thread.sleep(1_000); answered.set(true) }, { if (!answered.get()) early.set(true) }) { true }
         assertTrue(early.get())
     }
 }

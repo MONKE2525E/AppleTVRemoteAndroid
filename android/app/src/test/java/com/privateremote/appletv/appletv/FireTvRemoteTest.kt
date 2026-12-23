@@ -2,6 +2,7 @@ package com.privateremote.appletv.appletv
 
 import dev.atvremote.protocol.companion.AppInfo
 import dev.atvremote.protocol.discovery.AppleTvDevice
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -9,6 +10,7 @@ import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FireTvRemoteTest {
@@ -19,15 +21,17 @@ class FireTvRemoteTest {
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
         server.start()
         try {
-            repeat(4) { server.enqueue(MockResponse().setBody(if (it == 1) "{\"description\":\"test-token\"}" else "{}")) }
+            repeat(6) { server.enqueue(MockResponse().setBody(if (it == 1) "{\"description\":\"test-token\"}" else "{}")) }
             val device = AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test")
             val pairing = FireTvRemote(device)
             pairing.startPairing()
             val (token, fingerprint) = pairing.completePairing("1234")
             val connected = FireTvRemote(device, fingerprint, token)
+            connected.supportsVolume()
             connected.press("UP")
             assertEquals("/v1/FireTV/pin/display", server.takeRequest().path)
             assertEquals("/v1/FireTV/pin/verify", server.takeRequest().path)
+            assertEquals("/v1/FireTV", server.takeRequest().path)
             val down = server.takeRequest()
             val up = server.takeRequest()
             assertEquals("/v1/FireTV?action=dpad_up", down.path)
@@ -60,6 +64,28 @@ class FireTvRemoteTest {
             // Never quietly a tap.
             assertThrows(UnsupportedOperationException::class.java) { runBlocking { remote.hold("MUTE") {} } }
             assertEquals(4, server.requestCount)
+        } finally { server.shutdown() }
+    }
+
+    @Test
+    fun `a tap on a slow TV comes up without waiting for the answer`() = runBlocking {
+        val cert = HeldCertificate.Builder().commonName("Fire TV").build()
+        val server = MockWebServer()
+        server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody("{}"))
+            server.enqueue(MockResponse().setBody("{}").setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS))
+            repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+            val remote = FireTvRemote(AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test"), token = "test-token")
+            remote.supportsVolume()
+            server.takeRequest()
+            val press = launch(kotlinx.coroutines.Dispatchers.IO) { remote.press("SELECT") }
+            assertEquals("{\"keyActionType\":\"keyDown\"}", server.takeRequest().body.readUtf8())
+            val down = System.nanoTime()
+            assertEquals("{\"keyActionType\":\"keyUp\"}", server.takeRequest().body.readUtf8())
+            assertTrue(System.nanoTime() - down < 1_500_000_000)
+            press.join()
         } finally { server.shutdown() }
     }
 
@@ -184,16 +210,17 @@ class FireTvRemoteTest {
     }
 
     @Test
-    fun `authentication rejection stops before sending key up`() {
+    fun `authentication rejection stops before sending another key up`() {
         val cert = HeldCertificate.Builder().commonName("Fire TV").build()
         val server = MockWebServer()
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
         server.start()
-        server.enqueue(MockResponse().setResponseCode(401))
+        repeat(4) { server.enqueue(MockResponse().setResponseCode(401)) }
         try {
             val device = AppleTvDevice("Fire TV", "127.0.0.1", server.port, "Fire TV", "firetv:test")
             assertThrows(FireTvAuthenticationException::class.java) { runBlocking { FireTvRemote(device, token = "expired").press("UP") } }
-            assertEquals(1, server.requestCount)
+            // The connection can take longer than a tap, and then its release is already on the way.
+            assertTrue(server.requestCount <= 2)
         } finally { server.shutdown() }
     }
 
