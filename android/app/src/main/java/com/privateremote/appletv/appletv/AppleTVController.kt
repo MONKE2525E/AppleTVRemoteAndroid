@@ -1265,7 +1265,9 @@ class AppleTVController(
             throw UnsupportedOperationException("Speakers have no buttons to hold")
         } else {
             val button = buttonFromName(name)
-            command { if (over) buttonUp(button) else hold(button, held) }
+            // The answer can be lost after the TV took the press, so a press that was sent is never sent again.
+            val once = HoldOnce()
+            command { once.send(hold = { onDown -> hold(button, onDown, until) }, release = { buttonUp(button) }) }
         }
     }
 

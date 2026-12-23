@@ -96,4 +96,19 @@ class CompanionClientTest {
         client.request("fake")
         assertEquals(0, pendingCount(client))
     }
+
+    @kotlin.test.Test fun `a request counts as sent once written, even when its answer is lost`() = kotlinx.coroutines.runBlocking {
+        for (written in listOf(true, false)) {
+            val transport = FakeTransport()
+            val client = CompanionClient("synthetic", 0, transport)
+            client.connect()
+            transport.send = { _, _ ->
+                if (!written) throw java.io.IOException("not connected")
+                transport.onClosed?.invoke(java.io.IOException("lost"))
+            }
+            var sent = false
+            kotlin.test.assertTrue(runCatching { client.request("_hidC", onSent = { sent = true }) }.isFailure)
+            kotlin.test.assertEquals(written, sent)
+        }
+    }
 }

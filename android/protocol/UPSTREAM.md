@@ -50,6 +50,7 @@ the HID release in a finally block even when the down acknowledgement fails or
 the coroutine is cancelled while holding a key. Release runs outside cancellation
 with a 1.5-second timeout, and preserves the original error when release also
 fails. `AppleTvRemote.hold` uses the same helper to keep a button down until the caller lets go.
+`request` reports when it was written, so a hold whose answer was lost is not sent twice.
 `ButtonPressTest` covers cancellation, holds and failed acknowledgements. Retain
 this patch when re-vendoring until upstream guarantees the same behavior.
 
