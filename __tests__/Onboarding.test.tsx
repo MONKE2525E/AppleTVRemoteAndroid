@@ -56,6 +56,22 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+test('an update notification opens the cached release during onboarding', async () => {
+  const { Linking } = require('react-native');
+  const updates = require('../src/specs/NativeAppUpdates').default;
+  let onLink: ((event: { url: string }) => void) | undefined;
+  jest.spyOn(Linking, 'addEventListener').mockImplementation((...args: unknown[]) => {
+    onLink = args[1] as typeof onLink;
+    return { remove: () => {} };
+  });
+  updates.getCachedUpdate.mockResolvedValue({ available: true, installedVersion: '1.5.0', versionName: '1.6.0', versionCode: 10 });
+  const tree = await launch();
+  await act(async () => { onLink?.({ url: 'tvremote://updates' }); });
+  expect(text(tree)).toContain('1.6.0');
+  expect(text(tree)).toContain('Install update');
+  expect(updates.checkForUpdate).not.toHaveBeenCalled();
+});
+
 test('a new install explains before each prompt, and denying does not block', async () => {
   const tree = await launch();
   expect(text(tree)).not.toContain('remote-screen');

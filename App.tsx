@@ -33,12 +33,12 @@ function App() {
           {flow === undefined ? <Blank /> : flow === 'none' ? (
             <>
               <Shell />
-              <AppUpdates />
               <PlaybackActivityPermission />
             </>
           ) : (
             <Onboarding flow={flow} onDone={() => setFlow('none')} />
           )}
+          <AppUpdates />
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

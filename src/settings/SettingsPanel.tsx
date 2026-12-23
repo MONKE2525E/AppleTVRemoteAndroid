@@ -12,6 +12,7 @@ import { PlaybackPairing } from '../components/PlaybackPairing';
 import { PRIVACY_URL, TERMS_URL } from '../onboarding/links';
 import { closePanels, openPanel } from '../shell/panels';
 import NativeAppSettings from '../specs/NativeAppSettings';
+import NativeAppUpdates from '../specs/NativeAppUpdates';
 import { SCHEMES } from '../theme/schemes';
 import { useColors, useWallpaperPalettes } from '../theme/theme';
 import { Button } from '../ui/Button';
@@ -48,6 +49,7 @@ const SIDES: readonly { value: RemoteSide; label: string; icon: IconName }[] = [
 export function SettingsPanel({ onBack }: { onBack: () => void }) {
   const [statuses, setStatuses] = useState<Partial<Record<PermissionId, PermissionStatus>>>({});
   const [shareDiagnostics, setShareDiagnostics] = useState(isAnalyticsEnabled());
+  const [updateNotifications, setUpdateNotifications] = useState(true);
   const [version, setVersion] = useState<string | null>(null);
   const [testStatus, setTestStatus] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -84,6 +86,7 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
   // Grants happen in system screens; re-read them whenever the app returns.
   useEffect(() => {
     void refresh();
+    void NativeAppUpdates.getUpdateNotificationsEnabled().then(setUpdateNotifications, () => {});
     void NativeAppSettings.getAppInfo().then(
       info => setVersion((info as { version?: string }).version ?? null),
       () => {},
@@ -159,6 +162,11 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
             detail={matchWallpaper && palettes ? 'Matches wallpaper' : SCHEMES[scheme].name}
             onPress={() => openPanel('colour')}
           />
+          <SwitchRow icon="notifications" title="Update notifications" detail="Check daily for new versions" on={updateNotifications} onChange={value => {
+            setUpdateNotifications(value);
+            NativeAppUpdates.setUpdateNotificationsEnabled(value);
+            if (value) void request('notifications');
+          }} />
           <Row icon="update" title="Check for updates" detail={version ? `Version ${version}` : undefined} onPress={openAppUpdates} />
           <Row
             icon="image"
