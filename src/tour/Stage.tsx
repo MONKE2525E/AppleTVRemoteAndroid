@@ -93,7 +93,7 @@ function Hint({ id, on, width, color }: { id: LessonId; on: boolean; width: numb
     transform: [{ scale: interpolate(time.value, [0.24, 0.7], [1, 1.7], 'clamp') }],
   }));
   return (
-    <Animated.View pointerEvents="none" style={[styles.hint, reach ? styles.across : styles.onBody, fade]}>
+    <Animated.View pointerEvents="none" style={[styles.hint, fade]}>
       <Animated.View style={[styles.tip, styles.ring, ring]} />
       <Animated.View style={[styles.tip, styles.finger, { borderColor: color }, tip]} />
     </Animated.View>
@@ -103,9 +103,8 @@ function Hint({ id, on, width, color }: { id: LessonId; on: boolean; width: numb
 const styles = StyleSheet.create({
   stage: { flex: 1, minHeight: 180, borderRadius: 36, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
-  hint: { position: 'absolute', left: 0, right: 0, height: TIP, alignItems: 'center' },
-  across: { bottom: '12%' },
-  onBody: { top: '50%' },
+  // Below the mascot: on it, the finger would seem to press one of the buttons in its smile.
+  hint: { position: 'absolute', left: 0, right: 0, bottom: '12%', height: TIP, alignItems: 'center' },
   tip: { position: 'absolute', width: TIP, height: TIP, borderRadius: TIP / 2, borderWidth: 4 },
   finger: { backgroundColor: '#ffffff' },
   ring: { borderColor: '#ffffff' },

@@ -3,6 +3,7 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { cancelAnimation, Easing, interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import type { AppIconName } from '../settings/preferences';
+import { MATERIAL_SYMBOLS, type IconName } from '../ui/materialSymbols';
 import art from './art';
 import type { MascotState } from './useMascot';
 
@@ -14,6 +15,8 @@ const TOP = 3;
 const REACH = 5;
 /** Shut lids leave a sliver of white, which reads as a closed eye. */
 const SHUT = 0.9;
+/** The play and pause symbol is small within its own box. */
+const PLAY = 10;
 const BLINK = { duration: 90 };
 
 /** The remote from the app icon, alive. `mascot` tells it what to do; blinking and breathing look after themselves. */
@@ -71,7 +74,8 @@ export function Mascot({ mascot, name, height }: { mascot: MascotState; name: Ap
   });
   const upper = useAnimatedStyle(() => ({ transform: [{ translateY: (Math.max(blink.value, lid.value) * SHUT - 1) * 37 * u }] }));
   const lower = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - smile.value) * 20 * u }] }));
-  const middle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - press.value * 0.12 }] }));
+  const mouth = useAnimatedStyle(() => ({ transform: [{ scale: 1 - press.value * 0.12 }] }));
+  const lit = useAnimatedStyle(() => ({ opacity: smile.value }));
 
   const circle = (r: number, x: number, y: number, fill: string): ViewStyle => ({
     position: 'absolute', left: (x - r) * u, top: (y - r) * u, width: r * 2 * u, height: r * 2 * u, borderRadius: r * u, backgroundColor: fill,
@@ -82,7 +86,6 @@ export function Mascot({ mascot, name, height }: { mascot: MascotState; name: Ap
   const onBody = (part: { x: number; y: number; r: number }, fill: string) => circle(part.r, part.x - art.body.x, part.y - art.body.y, fill);
   const eyeR = art.eye.r + 0.5;
   const inEye = (part: { x: number; y: number; r: number }, fill: string) => circle(part.r, part.x - art.eye.x + eyeR, part.y - art.eye.y + eyeR, fill);
-  const glyph = 960 * art.playPause.scale * u;
 
   return (
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ width: BOX.width * u, height }}>
@@ -103,15 +106,23 @@ export function Mascot({ mascot, name, height }: { mascot: MascotState; name: Ap
             <Animated.View style={[circle(24, eyeR, eyeR + 28, body), lower]} />
             <Animated.View style={[{ position: 'absolute', left: -3 * u, top: -u, width: 40 * u, height: 36 * u, borderBottomLeftRadius: 16 * u, borderBottomRightRadius: 16 * u, backgroundColor: body }, upper]} />
           </View>
-          <View style={onBody(art.left, dots)} />
-          <View style={onBody(art.right, quiet)} />
-          <Animated.View style={[onBody(art.middle, accent), styles.centre, middle]}>
-            <Svg width={glyph} height={glyph} viewBox="0 -960 960 960"><Path d={art.playPause.path} fill="#ffffff" /></Svg>
+          <Animated.View style={[onBody(art.mouth.play, quiet), styles.centre, mouth]}>
+            <Symbol name="play_pause" size={PLAY * u} color="#ffffff" />
+            {/* Lit, as on the remote while something plays. */}
+            <Animated.View style={[StyleSheet.absoluteFill, styles.centre, { borderRadius: art.mouth.play.r * u, backgroundColor: dots }, lit]}>
+              <Symbol name="play_pause" size={PLAY * u} color={pupil} />
+            </Animated.View>
           </Animated.View>
+          <Animated.View style={[onBody(art.mouth.back, accent), styles.centre, mouth]}><Symbol name="arrow_back" size={9 * u} color="#ffffff" /></Animated.View>
+          <Animated.View style={[onBody(art.mouth.home, quiet), styles.centre, mouth]}><Symbol name="home" size={7 * u} color="#ffffff" /></Animated.View>
         </Animated.View>
       </Animated.View>
     </View>
   );
+}
+
+function Symbol({ name, size, color }: { name: IconName; size: number; color: string }) {
+  return <Svg width={size} height={size} viewBox="0 -960 960 960"><Path d={MATERIAL_SYMBOLS[name]} fill={color} /></Svg>;
 }
 
 function Dot({ index, mascot, rest, lit, style }: { index: number; mascot: MascotState; rest: string; lit: string; style: ViewStyle }) {

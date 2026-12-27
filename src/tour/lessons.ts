@@ -9,7 +9,7 @@ export type LessonId = 'tap' | 'swipe' | 'farther' | 'hold';
 interface Lesson { id: LessonId; title: string; body: string; done: string }
 
 export const LESSONS: readonly Lesson[] = [
-  { id: 'tap', title: 'Tap to select', body: "Try it on me. I don't mind.", done: 'Got it! On your TV, that presses OK.' },
+  { id: 'tap', title: 'Tap to select', body: "Try it, anywhere around me.", done: 'Got it! On your TV, that presses OK.' },
   { id: 'swipe', title: 'Swipe to move', body: 'Up, down, left or right. A short one will do.', done: 'Nice. Each swipe moves one step.' },
   { id: 'farther', title: 'Swipe farther to keep going', body: "Slide right across, and don't lift your finger.", done: 'Whee! Long lists are easy now.' },
   { id: 'hold', title: 'Press and hold', body: 'Keep your finger still until you feel a buzz.', done: 'Perfect. That often opens more options.' },

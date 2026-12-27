@@ -18,6 +18,15 @@ module.exports = {
   left: { x: 41, y: 68.9, r: 5 },
   middle: { x: 54, y: 69.9, r: 7.2 },
   right: { x: 67, y: 68.9, r: 5 },
+  /**
+   * The mascot's mouth: the remote's bottom bar, in its order and proportions, curved into a smile.
+   * The icons keep the plainer buttons above, because these symbols are lost at their size.
+   */
+  mouth: {
+    play: { x: 41.2, y: 65.6, r: 5.6 },
+    back: { x: 54, y: 71.6, r: 7.4 },
+    home: { x: 66.8, y: 65.6, r: 5.6 },
+  },
   /** play_pause from Material Symbols Rounded (Apache License 2.0), copied unchanged. Drawn on a 960 grid whose y runs from -960 to 0. */
   playPause: {
     scale: 0.0138,
