@@ -2,6 +2,7 @@ package dev.atvremote.protocol.airplay
 
 import dev.atvremote.protocol.hap.Credentials
 import dev.atvremote.protocol.hap.HapCodeRequiredException
+import dev.atvremote.protocol.hap.HapError
 import dev.atvremote.protocol.hap.HapException
 import dev.atvremote.protocol.hap.PairSetupSession
 import dev.atvremote.protocol.hap.PairVerifySession
@@ -28,11 +29,17 @@ object AirPlayAuth {
         path: String,
         tlv: Map<Int, ByteArray>,
         headers: Map<String, Any> = HEADERS,
+        verifying: Boolean = false,
     ): Map<Int, ByteArray> {
         val response = connection.post(path, Tlv8.write(tlv), headers)
         if (!response.isSuccess) {
             val message = "$path returned ${response.code} ${response.message}"
-            throw if (response.code == CODE_REQUIRED) HapCodeRequiredException(message) else HapException(message)
+            throw when {
+                response.code == CODE_REQUIRED -> HapCodeRequiredException(message)
+                // Any other status, such as 500 or 503, says nothing about the credentials.
+                verifying && response.code in REFUSED -> HapException(message, HapError.AUTHENTICATION)
+                else -> HapException(message)
+            }
         }
         return Tlv8.read(response.body)
     }
@@ -85,8 +92,8 @@ object AirPlayAuth {
         credentials: Credentials,
     ): PairVerifySession {
         val session = PairVerifySession(credentials)
-        val m2 = postTlv(connection, "/pair-verify", session.startRequest())
-        session.finish(postTlv(connection, "/pair-verify", session.finishRequest(m2)))
+        val m2 = postTlv(connection, "/pair-verify", session.startRequest(), verifying = true)
+        session.finish(postTlv(connection, "/pair-verify", session.finishRequest(m2), verifying = true))
 
         // The control connection itself is encrypted with the "Control-Salt"
         // key pair; the event and data channels derive their own below.
@@ -103,6 +110,9 @@ object AirPlayAuth {
 
     /** "Connection Authorization Required", an AirPlay status. */
     private const val CODE_REQUIRED = 470
+
+    /** Unauthorized and Forbidden. */
+    private val REFUSED = setOf(401, 403)
 
     const val CONTROL_SALT = "Control-Salt"
     const val CONTROL_WRITE_INFO = "Control-Write-Encryption-Key"

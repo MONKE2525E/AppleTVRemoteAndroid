@@ -1,6 +1,8 @@
 export default {
   startDiscovery: jest.fn(),
   stopDiscovery: jest.fn(),
+  getSavedDevices: jest.fn((): object[] => []),
+  refreshSavedDevices: jest.fn(),
   startPairing: jest.fn(async () => {}),
   submitPin: jest.fn(async () => true),
   cancelPairing: jest.fn(),

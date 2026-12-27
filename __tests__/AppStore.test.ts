@@ -67,6 +67,15 @@ test('forgetting a failed target clears that failure while preserving other pair
   expect(appleTVStore.getSnapshot().apps).toEqual([]);
 });
 
+test('forgetting the connected TV does not claim to be connected to another one', () => {
+  appleTVStore.setDevices([deviceA, deviceB]);
+  appleTVStore.setConnection({ state: 'connected', device: deviceA, airplayPaired: true });
+
+  appleTVStore.removePairedDevice(deviceA.id);
+
+  expect(appleTVStore.getSnapshot().connection).toEqual({ state: 'disconnected' });
+  expect(appleTVStore.getSnapshot().devices).toEqual([deviceB]);
+});
 
 test('text focus is cleared on disconnect or switching devices but preserved for same-device updates', () => {
   appleTVStore.setConnection({ state: 'connected', device: deviceA, airplayPaired: false });

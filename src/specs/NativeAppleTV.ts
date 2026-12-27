@@ -16,6 +16,12 @@ export interface Spec extends TurboModule {
   startDiscovery(): void;
   stopDiscovery(): void;
 
+  // --- saved devices ---
+  /** Every device connected or paired before, until it is forgotten. Changes arrive as `savedDevicesChanged`. */
+  getSavedDevices(): Array<Object>;
+  /** Looks once for the saved devices, to update their names and addresses. */
+  refreshSavedDevices(): void;
+
   // --- pairing (Companion Link) ---
   startPairing(deviceId: string): Promise<void>;
   submitPin(deviceId: string, pin: string): Promise<boolean>;

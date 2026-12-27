@@ -15,7 +15,10 @@ jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock('../src/shell/panels', () => ({ openPanel: jest.fn(), closePanels: jest.fn(), usePanel: () => null }));
+jest.mock('../src/shell/panels', () => {
+  const actual = jest.requireActual('../src/shell/panels');
+  return { ...actual, openPanel: jest.fn(), closePanels: jest.fn(), usePanel: () => null };
+});
 
 const roku: AppleTVDeviceInfo = { id: 'roku:1', name: 'Bedroom Roku', address: '192.0.2.10', port: 8060, model: 'Roku TV', identifier: 'roku:1' };
 const otherTv: AppleTVDeviceInfo = { id: 'tv:other', name: 'Living Room Apple TV', address: '192.0.2.50', port: 7000, model: 'AppleTV6,2', identifier: null };
@@ -150,16 +153,41 @@ test('forgetting a failed noncurrent TV does not offer to reopen it', async () =
   expect(NativeAppleTV.disconnect).not.toHaveBeenCalled();
 });
 
-test('a stale pairing can be forgotten and paired again', async () => {
-  appleTVStore.setDevices([otherTv]);
-  appleTVStore.setConnection({ state: 'failed', device: otherTv, reason: 'x', stalePairing: true, canWake: false });
-  await render(<RemoteMessage />);
-  expect(texts()).toContain('This pairing no longer works. Forget it, then pair again.');
+const stale = (device: AppleTVDeviceInfo): ConnectionState => ({ state: 'failed', device, reason: 'x', stalePairing: true, canWake: false, code: 'STALE_PAIRING' });
 
-  await press('Forget and pair again');
-  expect(NativeAppleTV.forgetDevice).toHaveBeenCalledWith(otherTv.id);
-  expect(openPanel).toHaveBeenCalledWith('add');
-  expect(appleTVStore.getSnapshot().devices).toEqual([]);
+test('a rejected pairing asks for a new code and keeps the device', async () => {
+  appleTVStore.setDevices([otherTv]);
+  appleTVStore.setConnection(stale(otherTv));
+  await render(<><RemoteMessage /><AddDevicePanel onDone={jest.fn()} /></>);
+  expect(texts()).toContain('This pairing no longer works. Pair again to keep using it.');
+  expect(texts()).not.toContain('Try again');
+
+  await press('Pair again');
+  expect(NativeAppleTV.startPairing).toHaveBeenCalledWith(otherTv.id);
+  expect(NativeAppleTV.connect).not.toHaveBeenCalled();
+  expect(NativeAppleTV.forgetDevice).not.toHaveBeenCalled();
+  expect(appleTVStore.getSnapshot().devices).toEqual([otherTv]);
+  await enterCode('1234');
+  expect(NativeAppleTV.submitPin).toHaveBeenCalledWith(otherTv.id, '1234');
+});
+
+test('pairing again is asked for once, not each time the panel opens', async () => {
+  appleTVStore.setConnection(stale(otherTv));
+  await render(<RemoteMessage />);
+  await press('Pair again');
+  await ReactTestRenderer.act(async () => { tree!.unmount(); });
+
+  await render(<AddDevicePanel onDone={jest.fn()} />);
+  await press('Back');
+  await ReactTestRenderer.act(async () => { tree!.unmount(); });
+  await render(<AddDevicePanel onDone={jest.fn()} />);
+  expect(NativeAppleTV.startPairing).toHaveBeenCalledTimes(1);
+});
+
+test('a device whose pairing is kept can be tried again', async () => {
+  appleTVStore.setConnection(stale({ ...otherTv, paired: true }));
+  await render(<RemoteMessage />);
+  expect(texts()).toEqual(expect.arrayContaining(['Try again', 'Pair again']));
 });
 
 test('failed PIN submission clears the code and retry starts a fresh pairing', async () => {

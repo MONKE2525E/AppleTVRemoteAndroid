@@ -190,6 +190,7 @@ class AppleTVService : MediaSessionService() {
         // Rebuilds the session from persisted state on every (re)creation --
         // covers both a fresh launch and a process restart after death.
         c.autoReconnectIfPossible()
+        c.refreshSavedDevices()
     }
 
     override fun onBind(intent: Intent?): IBinder = super.onBind(intent) ?: binder
@@ -315,6 +316,9 @@ class AppleTVService : MediaSessionService() {
     private val fanOutListener = object : AppleTVListener {
         override fun onDevicesChanged(devices: List<AppleTvDevice>, receivers: List<AppleTvDevice>) {
             subscribers.forEach { it.onDevicesChanged(devices, receivers) }
+        }
+        override fun onSavedDevicesChanged(devices: List<AppleTvDevice>) {
+            subscribers.forEach { it.onSavedDevicesChanged(devices) }
         }
         override fun onConnectionChanged(state: ConnectionState) {
             mainHandler.post {

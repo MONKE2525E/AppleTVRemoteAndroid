@@ -8,6 +8,7 @@ import android.os.IBinder
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.privateremote.appletv.specs.NativeAppleTVSpec
@@ -44,6 +45,7 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
             binder = local
             local.addListener(this@AppleTVModule)
             val c = local.getController()
+            onSavedDevicesChanged(c.savedDevices())
             onConnectionChanged(c.snapshotConnection())
             onPlaybackChanged(c.snapshotPlayback())
             onVolumeChanged(c.snapshotVolume())
@@ -87,6 +89,13 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
         pendingStartDiscovery = false
         controller()?.stopDiscovery()
     }
+
+    /** Read straight from storage, so the list is there before the service is bound. */
+    override fun getSavedDevices(): WritableArray {
+        val store = CredentialStore(reactApplicationContext)
+        return store.saved.list().devicesToWritableArray(store::hasCredentials)
+    }
+    override fun refreshSavedDevices() { controller()?.refreshSavedDevices() }
 
     // -------------------------------------------------------------- pairing
 
@@ -230,6 +239,12 @@ class AppleTVModule(reactContext: ReactApplicationContext) :
         emit("devicesChanged", Arguments.createMap().apply {
             putArray("devices", devices.devicesToWritableArray(::isPaired))
             putArray("receivers", receivers.devicesToWritableArray { controller()?.canSendAudio(it) == true })
+        })
+    }
+
+    override fun onSavedDevicesChanged(devices: List<AppleTvDevice>) {
+        emit("savedDevicesChanged", Arguments.createMap().apply {
+            putArray("devices", devices.devicesToWritableArray(::isPaired))
         })
     }
 

@@ -38,9 +38,10 @@ internal class DeviceRefresher(context: Context, private val store: CredentialSt
                     device.isRoku -> rokuDiscovery.find(device.credentialKey.removePrefix("roku:"), SCAN_MS)
                         ?.let { result = device.copy(address = it) }
                     device.isFireTv -> findFireTv(device) { result = it }
-                    else -> discovery.scanUntil(SCAN_MS, stopWhen = { it.credentialKey == device.credentialKey }) { found ->
+                    else -> discovery.scanUntil(SCAN_MS, stopWhen = { isSameDevice(device, it) }) { found ->
                         // Companion wins over AirPlay, which shares an address but not a port.
-                        if (found.credentialKey == device.credentialKey) result = found.copy(
+                        if (isSameDevice(device, found)) result = found.copy(
+                            identifier = device.credentialKey,
                             outputUid = found.outputUid ?: device.outputUid,
                             airplayPort = if (found.airplayPort == 7000) device.airplayPort else found.airplayPort,
                         )
@@ -53,7 +54,7 @@ internal class DeviceRefresher(context: Context, private val store: CredentialSt
     }
 
     private suspend fun findFireTv(device: AppleTvDevice, onFound: (AppleTvDevice) -> Unit) = coroutineScope {
-        val identities = FireTvIdentities(store::loadFireTvAlias, store::saveFireTvAlias) { store.loadFireTv(it) != null }
+        val identities = FireTvIdentities(store::loadFireTvAlias, store::saveFireTvAlias) { store.loadFireTv(it) != null || it in store.saved }
         val matched = ConcurrentHashMap.newKeySet<String>()
         val found: (AppleTvDevice) -> Unit = { discovered ->
             val resolved = identities.resolve(discovered)
