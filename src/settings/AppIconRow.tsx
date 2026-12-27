@@ -31,7 +31,7 @@ export function AppIconRow() {
           );
         })}
       </View>
-      <Text variant="small" color="onSurfaceVariant">Your home screen changes when you leave the app.</Text>
+      <Text variant="small" color="onSurfaceVariant" style={styles.note}>Your home screen changes when you leave the app. If the icon is gone, add it again from your app list.</Text>
     </View>
   );
 }
@@ -42,5 +42,6 @@ const makeStyles = (c: Colors) => StyleSheet.create({
   icons: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'stretch', justifyContent: 'space-around', gap: 2 },
   choice: { padding: 3, borderWidth: 3, borderColor: 'transparent', borderRadius: 20 },
   chosen: { borderColor: c.primary },
+  note: { textAlign: 'center' },
   icon: { borderRadius: 14, overflow: 'hidden' },
 });
