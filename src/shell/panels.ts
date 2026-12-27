@@ -30,6 +30,8 @@ export const openPairing = (device: AppleTVDeviceInfo) => {
 export const pairingTaken = () => { pairNext = null; };
 /** One step back. */
 export const closePanel = () => { if (stack.length) set(stack.slice(0, -1)); };
+/** The tour ends by itself, so Back or Close at that moment must not also close Settings behind it. */
+export const closeTour = () => { if (stack[stack.length - 1] === 'tour') closePanel(); };
 export const closePanels = () => { if (stack.length) set([]); };
 
 const subscribe = (listener: () => void) => {

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useMascot } from '../mascot/useMascot';
 import { Button } from '../ui/Button';
@@ -15,17 +15,10 @@ export function TourPanel({ onBack }: { onBack: () => void }) {
   const mascot = useMascot();
   // Half of a foldable can be as low as a phone on its side, so this goes by the panel's own size.
   const [row, setRow] = useState<boolean>();
-  const left = useRef(false);
-  /** Once, or Close at the end of the last lesson would close Settings too. */
-  const leave = useCallback(() => {
-    if (left.current) return;
-    left.current = true;
-    onBack();
-  }, [onBack]);
-  const { lesson, index, done, practice } = useLessons(mascot, true, leave);
+  const { lesson, index, done, practice } = useLessons(mascot, true, onBack);
   return (
     <View style={styles.panel} onLayout={({ nativeEvent: { layout } }) => setRow(layout.height < LOW && layout.width > layout.height)}>
-      <PageHeader title="Swipe pad" onBack={leave} />
+      <PageHeader title="Swipe pad" onBack={onBack} />
       {row === undefined ? null : <Guide
         row={row}
         stage={<Stage mascot={mascot} practice={practice} hint={lesson.id} hinting={!done} />}
@@ -34,7 +27,7 @@ export function TourPanel({ onBack }: { onBack: () => void }) {
         body={done ? lesson.done : lesson.body}
         progress={{ at: index + (done ? 1 : 0), of: LESSONS.length }}
       >
-        <Button label="Close" onPress={leave} />
+        <Button label="Close" onPress={onBack} />
       </Guide>}
     </View>
   );
