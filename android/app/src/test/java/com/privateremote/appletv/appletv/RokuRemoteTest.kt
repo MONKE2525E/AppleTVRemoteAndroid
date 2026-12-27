@@ -269,7 +269,7 @@ class RokuRemoteTest {
         ServerSocket(0).use { server ->
             val requests = serve(server, reply("200 OK"), "", reply("200 OK"))
             val roku = remote(server.localPort)
-            runBlocking { roku.hold("SELECT") { roku.close() } }
+            runBlocking { roku.hold("SELECT") { kotlinx.coroutines.delay(300); roku.close() } }
             assertEquals(listOf("POST /keydown/Select HTTP/1.1", "POST /keyup/Select HTTP/1.1", "POST /keyup/Select HTTP/1.1"),
                 requests.get(5, TimeUnit.SECONDS))
         }

@@ -41,6 +41,14 @@ test('a long press button has no gap between tap and long press, and allows the 
   expect(find('LongPressGestureHandler').maxDist).toBeGreaterThanOrEqual(100);
 });
 
+test('a button that repeats goes down while the finger is still on it, and a quicker tap has no gap', async () => {
+  const { find, names } = await gestures(<Press onPress={() => {}} onHold={() => {}} />);
+  expect(names).toEqual(['LongPressGestureHandler', 'TapGestureHandler']);
+  expect(find('LongPressGestureHandler').minDurationMs).toBeLessThanOrEqual(150);
+  expect(find('LongPressGestureHandler').maxDist).toBeGreaterThanOrEqual(100);
+  expect(find('TapGestureHandler').maxDurationMs).toBeGreaterThan(HELD);
+});
+
 test('a touchpad click can be held, and shifting short of a swipe keeps it', async () => {
   const { find } = await gestures(<SwipePad />);
   expect(find('TapGestureHandler').maxDurationMs).toBeGreaterThan(HELD);

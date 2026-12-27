@@ -36,6 +36,8 @@ internal fun parseFireTvApps(body: String): List<AppInfo> {
 /** The pinned certificate identifies the TV. Android only reuses a connection for the very same verifier object. */
 private val ANY_HOST = HostnameVerifier { _, _ -> true }
 
+private const val TAP_MS = 60L
+
 /** Keys the TV takes a separate press and release for. */
 private val HOLDABLE = setOf("dpad_up", "dpad_down", "dpad_left", "dpad_right", "select", "home")
 
@@ -107,18 +109,14 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
     }
 
     /** Keeps a key down until [until] returns. */
-    suspend fun hold(name: String, until: suspend () -> Unit) {
+    suspend fun hold(name: String, follow: Boolean = false, until: suspend () -> Unit) {
         val action = action(name)
         if (action !in HOLDABLE) throw UnsupportedOperationException("This control can't be held on Fire TV")
-        // A keyDown that timed out may still have landed, so the key is always released.
-        try { key(action, "keyDown") }
-        catch (e: FireTvAuthenticationException) { throw e }
-        catch (e: Throwable) {
-            runCatching { release(name) }.onFailure(e::addSuppressed)
-            throw e
-        }
-        try { until() } finally { release(name) }
+        holdKey(follow, until, down = { key(action, "keyDown") }, up = { release(name) }, mayHaveLanded = ::mayHaveLanded)
     }
+
+    /** A keyDown that timed out may still have reached the TV. */
+    private fun mayHaveLanded(e: Throwable) = e !is FireTvAuthenticationException
 
     /** Tried twice, because a key that stays down keeps repeating on the TV. */
     suspend fun release(name: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -135,8 +133,9 @@ class FireTvRemote(private val device: AppleTvDevice, certificate: String? = nul
         when (name.uppercase()) {
             "POWER" -> pressPower()
             "PLAY_PAUSE" -> request("/v1/media?action=play")
-            // Followed by its release at once.
-            "UP", "DOWN", "LEFT", "RIGHT", "SELECT" -> hold(name) {}
+            "UP", "DOWN", "LEFT", "RIGHT", "SELECT" ->
+                // Doesn't wait for a slow TV to answer, which made a tap a long press.
+                hold(name, follow = true) { kotlinx.coroutines.delay(TAP_MS) }
             else -> request("/v1/FireTV?action=${action(name)}")
         }
     }
