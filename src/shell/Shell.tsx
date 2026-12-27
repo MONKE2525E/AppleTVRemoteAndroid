@@ -25,7 +25,8 @@ import { useStyles, type Colors } from '../theme/theme';
 import { PAGE_IN, PAGE_OUT } from '../ui/motion';
 import { PageHeader } from '../ui/Page';
 import { Sheet, useSheetMotion } from '../ui/Sheet';
-import { closePanel, closePanels, openPanel, usePanel, type Panel } from './panels';
+import { TourPanel } from '../tour/TourPanel';
+import { closePanel, closePanels, closeTour, openPanel, usePanel, type Panel } from './panels';
 import { useKeyboardTop } from './useKeyboardTop';
 
 const place = ({ x, y, width, height }: Rect) => ({ position: 'absolute' as const, left: x, top: y, width, height });
@@ -83,7 +84,7 @@ export function Shell() {
   const canGoBack = typing || panel !== null || (picking && !nothingSaved);
   const goBack = useRef(stopAdding);
   // Without an on-screen keyboard to dismiss, Back is what ends typing.
-  goBack.current = typing ? stopTyping : adding ? stopAdding : closePanel;
+  goBack.current = typing ? stopTyping : adding ? stopAdding : panel === 'tour' ? closeTour : closePanel;
   useEffect(() => {
     if (!canGoBack) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -105,6 +106,7 @@ export function Shell() {
     switch (which) {
       case 'settings': return <SettingsPanel onBack={closePanel} />;
       case 'colour': return <ColourPanel onBack={closePanel} />;
+      case 'tour': return <TourPanel onBack={closeTour} />;
       case 'diagnostics': return <DiagnosticsPanel onBack={closePanel} />;
       case 'add': return addPanel;
       case 'phoneAudio': return <PhoneAudioPanel onBack={closePanel} />;
@@ -123,7 +125,8 @@ export function Shell() {
     return place({ ...area, height: room < 120 ? area.height : Math.min(area.height, room) });
   };
   const screen: Panel | 'type' | null = side ? (entry.open ? 'type' : beside) : page;
-  const covered = !side && (page !== null || panel !== null);
+  // The tour has a touchpad of its own, and a screen reader must not mistake the one that works the TV for it.
+  const covered = (!side && (page !== null || panel !== null)) || screen === 'tour';
 
   return (
     <View style={styles.root}>

@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 
 /** Everything that opens over the remote on a phone, or beside it on a foldable. */
-export type Panel = 'apps' | 'devices' | 'add' | 'phoneAudio' | 'group' | 'settings' | 'colour' | 'diagnostics';
+export type Panel = 'apps' | 'devices' | 'add' | 'phoneAudio' | 'group' | 'settings' | 'colour' | 'diagnostics' | 'tour';
 
 /** Panels reached from another one go back to it. Opening any other panel starts over. */
-const PARENT: Partial<Record<Panel, Panel>> = { add: 'devices', phoneAudio: 'devices', group: 'phoneAudio', colour: 'settings', diagnostics: 'settings' };
+const PARENT: Partial<Record<Panel, Panel>> = { add: 'devices', phoneAudio: 'devices', group: 'phoneAudio', colour: 'settings', diagnostics: 'settings', tour: 'settings' };
 
 let stack: readonly Panel[] = [];
 const listeners = new Set<() => void>();
@@ -30,6 +30,8 @@ export const openPairing = (device: AppleTVDeviceInfo) => {
 export const pairingTaken = () => { pairNext = null; };
 /** One step back. */
 export const closePanel = () => { if (stack.length) set(stack.slice(0, -1)); };
+/** The tour ends by itself, so Back or Close at that moment must not also close Settings behind it. */
+export const closeTour = () => { if (stack[stack.length - 1] === 'tour') closePanel(); };
 export const closePanels = () => { if (stack.length) set([]); };
 
 const subscribe = (listener: () => void) => {

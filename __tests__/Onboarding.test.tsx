@@ -76,31 +76,94 @@ test('a new install explains before each prompt, and denying does not block', as
   const tree = await launch();
   expect(text(tree)).not.toContain('remote-screen');
   expect(request).not.toHaveBeenCalled();
-  await press(tree, 'Get started');
-  expect(text(tree)).toContain('Find your TVs');
+  await press(tree, 'Skip the tour');
+  expect(text(tree)).toContain('Let me find your TV');
   expect(request).not.toHaveBeenCalled();
   await press(tree, 'Allow');
   expect(request).toHaveBeenCalledTimes(1);
-  expect(text(tree)).toContain('Control from the lock screen');
+  expect(text(tree)).toContain('Keep me on your lock screen');
   await press(tree, 'Not now');
   expect(prefs.playback_notification_requested).toBe('true');
   expect(text(tree)).toContain('Share usage and crashes?');
   await act(async () => { back!(); });
-  expect(text(tree)).toContain('Control from the lock screen');
+  expect(text(tree)).toContain('Keep me on your lock screen');
   expect(prefs.analyticsConsent).toBeUndefined();
   await press(tree, 'Not now');
   await press(tree, "Don't share");
   expect(prefs.analyticsConsent).toBe('denied');
   expect(prefs.onboarding).toBe('done');
+  expect(text(tree)).not.toContain('remote-screen');
+  await press(tree, 'Find my TV');
   expect(text(tree)).toContain('remote-screen');
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test('a step is left once, however many taps arrive before it is gone', async () => {
+  const tree = await launch();
+  const twice = async (first: string, second = first) => {
+    const [a, b] = [first, second].map(label => tree.root.findAll(node => node.props?.accessibilityLabel === label && typeof node.props.onPress === 'function')[0]);
+    await act(async () => { a.props.onPress(); b.props.onPress(); });
+  };
+  await twice('Show me around', 'Skip the tour');
+  expect(text(tree)).toContain('Tap to select');
+  await twice('Skip the tour');
+  expect(text(tree)).toContain('Let me find your TV');
+  await press(tree, 'Not now');
+  await press(tree, 'Not now');
+  await twice("Don't share", 'Share');
+  expect(prefs.analyticsConsent).toBe('denied');
+  expect(text(tree)).toContain('Find my TV');
+});
+
+test('back on the last step opens the app instead of asking again', async () => {
+  const tree = await launch();
+  for (const label of ['Skip the tour', 'Not now', 'Not now', 'Share']) await press(tree, label);
+  await act(async () => { back!(); });
+  expect(text(tree)).toContain('remote-screen');
+  expect(prefs.analyticsConsent).toBe('granted');
+});
+
+test('the tour waits for each gesture, sends nothing to a TV, then carries on with setup', async () => {
+  jest.useFakeTimers();
+  try {
+    const tree = await launch();
+    const { appleTV } = require('../src/appletv/client');
+    const sent = [jest.spyOn(appleTV, 'pressButton'), jest.spyOn(appleTV, 'holdButton')];
+    const gesture = async (actionName: string) => {
+      const pad = tree.root.findAll(node => node.props?.accessibilityLabel === 'Touchpad' && node.props.onAccessibilityAction)[0];
+      await act(async () => { pad.props.onAccessibilityAction({ nativeEvent: { actionName } }); });
+    };
+    const wait = () => act(async () => { jest.advanceTimersByTime(3000); });
+
+    await press(tree, 'Show me around');
+    // Each lesson, a gesture that isn't it, the one that is, and what the mascot says then.
+    for (const [title, wrong, right, answer] of [
+      ['Tap to select', 'left', 'activate', 'that presses OK'],
+      ['Swipe to move', 'activate', 'left', 'Each swipe moves one step'],
+      ['Swipe farther', 'longpress', 'down', 'Long lists are easy'],
+      ['Press and hold', 'activate', 'longpress', 'opens more options'],
+    ]) {
+      expect(text(tree)).toContain(title);
+      await gesture(wrong);
+      await wait();
+      expect(text(tree)).toContain(title);
+      await gesture(right);
+      expect(text(tree)).toContain(answer);
+      await wait();
+    }
+    expect(text(tree)).toContain('Let me find your TV');
+    for (const spy of sent) expect(spy).not.toHaveBeenCalled();
+    await act(async () => { tree.unmount(); });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('skipping nearby devices asks nothing and carries on', async () => {
   const tree = await launch();
-  await press(tree, 'Get started');
+  await press(tree, 'Skip the tour');
   await press(tree, 'Not now');
-  expect(text(tree)).toContain('Control from the lock screen');
+  expect(text(tree)).toContain('Keep me on your lock screen');
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -144,14 +207,14 @@ test.each([
 
 test('setup interrupted by an update resumes in full', async () => {
   const tree = await launch({ onboarding: 'full' }, true);
-  expect(text(tree)).toContain('TV Remote');
+  expect(text(tree)).toContain("I'm your new remote");
 });
 
 test('below Android 13 there are no permission steps', async () => {
   const RN = require('react-native') as { Platform: typeof Platform };
   jest.spyOn(RN.Platform, 'Version', 'get').mockReturnValue(32);
   const tree = await launch();
-  await press(tree, 'Get started');
+  await press(tree, 'Skip the tour');
   expect(text(tree)).toContain('Share usage and crashes?');
 });
 
