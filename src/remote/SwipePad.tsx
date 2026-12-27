@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -10,6 +10,10 @@ import { useStyles, type Colors } from '../theme/theme';
 import { ANY_DURATION, LONG_PRESS_MS } from '../ui/touch';
 
 const SWIPE_MIN = 24;
+/** How much farther a swipe goes for each arrow after the first. Lower is more sensitive. */
+const SWIPE_STEP = 110;
+/** Arrows after the first that a slow TV hasn't got to by then are dropped, so it doesn't go on after the finger lifts. */
+const STEP_EXPIRES_MS = 500;
 const DOT = 96;
 
 const DIRECTIONS: Record<string, RemoteButton> = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT' };
@@ -23,7 +27,7 @@ const ACTIONS = [
 ];
 
 /**
- * Tap to select, hold for a long select, swipe for one arrow. A dot shows where the finger is.
+ * Tap to select, hold for a long select, swipe for an arrow, and swipe farther for more of the same. A dot shows where the finger is.
  * A swipe waits for `pull` to give up first, so opening the apps never also sends an arrow.
  */
 export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
@@ -33,8 +37,22 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
   const y = useSharedValue(0);
   const fromX = useSharedValue(0);
   const fromY = useSharedValue(0);
+  const sideways = useSharedValue(false);
 
   const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
+
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const swipe = useCallback((name: RemoteButton) => { sending.current = appleTV.pressButton(name); }, []);
+  /** Counts touches, so arrows still waiting from an earlier one can't follow what a newer one sends. */
+  const touches = useRef(0);
+  const newTouch = useCallback(() => { touches.current++; }, []);
+  useEffect(() => newTouch, [newTouch]);
+  const step = useCallback((name: RemoteButton) => {
+    const expires = Date.now() + STEP_EXPIRES_MS;
+    const mine = touches.current;
+    sending.current = sending.current.then(() =>
+      (touches.current === mine && Date.now() < expires ? appleTV.pressButton(name) : undefined));
+  }, []);
 
   const hold = useCallback(() => {
     triggerHaptic('heavy');
@@ -75,6 +93,7 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
     .minDistance(SWIPE_MIN)
     .onBegin(event => {
       'worklet';
+      runOnJS(newTouch)();
       fromX.value = event.x;
       fromY.value = event.y;
     })
@@ -87,12 +106,24 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
       touch.value = withTiming(1, { duration: 80 });
       const dx = event.x - fromX.value;
       const dy = event.y - fromY.value;
-      runOnJS(press)(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP');
+      sideways.value = Math.abs(dx) > Math.abs(dy);
+      runOnJS(swipe)(sideways.value ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP');
+      // Later arrows count from where this one was due, not from wherever the first touch event past it happened to be.
+      fromX.value += Math.sign(dx) * SWIPE_MIN;
+      fromY.value += Math.sign(dy) * SWIPE_MIN;
     })
+    // Keeps to the first arrow's axis, so a thumb's arc doesn't turn a corner. Going back the same way steps back.
     .onUpdate(event => {
       'worklet';
       x.value = event.x;
       y.value = event.y;
+      const from = sideways.value ? fromX : fromY;
+      const moved = (sideways.value ? event.x : event.y) - from.value;
+      const steps = Math.trunc(moved / SWIPE_STEP);
+      if (steps === 0) return;
+      from.value += steps * SWIPE_STEP;
+      const button = sideways.value ? (steps > 0 ? 'RIGHT' : 'LEFT') : steps > 0 ? 'DOWN' : 'UP';
+      for (let i = 0; i < Math.abs(steps); i++) runOnJS(step)(button);
     })
     .onFinalize(() => {
       'worklet';
