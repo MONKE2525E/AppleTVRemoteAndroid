@@ -44,6 +44,15 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
   const [index, setIndex] = useState(0);
   const busy = useRef(false);
   const step = steps[index];
+  /** Where setup really is, before React has drawn it. */
+  const position = useRef(0);
+  /** Each step is left once: a second tap, or a lesson that ends just as its tour is skipped, does nothing. */
+  const go = useCallback((from: number, to: number) => {
+    if (position.current !== from) return false;
+    position.current = to;
+    setIndex(to);
+    return true;
+  }, []);
 
   useEffect(() => {
     // Back on the first step leaves the app, which answers nothing.
@@ -51,13 +60,13 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       // By the last step everything has been answered.
       if (step === 'ready') onDone();
-      else setIndex(index - 1);
+      else go(index, index - 1);
       return true;
     });
     return () => subscription.remove();
-  }, [index, step, onDone]);
+  }, [index, step, onDone, go]);
 
-  const next = useCallback(() => setIndex(current => current + 1), []);
+  const next = useCallback(() => { go(index, index + 1); }, [go, index]);
   const { lesson, index: at, done, practice } = useLessons(mascot, step === 'tour', next);
 
   useEffect(() => {
@@ -87,10 +96,11 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
   };
 
   const finish = (share: boolean) => {
+    const last = index === steps.length - 1;
+    if (!last && !go(index, index + 1)) return;
     setAnalyticsEnabled(share);
     completeOnboarding();
-    if (flow === 'full') next();
-    else onDone();
+    if (last) onDone();
   };
 
   if (step !== 'analytics') {
@@ -112,7 +122,7 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
       children: step === 'welcome' ? (
         <>
           <Button label="Show me around" kind="filled" onPress={next} />
-          <Button label="Skip the tour" onPress={() => setIndex(index + 2)} />
+          <Button label="Skip the tour" onPress={() => { go(index, index + 2); }} />
         </>
       ) : step === 'tour' ? (
         <Button label="Skip the tour" onPress={next} />

@@ -9,9 +9,9 @@ import { triggerHaptic } from '../haptics/haptics';
 import { useStyles, type Colors } from '../theme/theme';
 import { ANY_DURATION, LONG_PRESS_MS } from '../ui/touch';
 
-const SWIPE_MIN = 24;
+export const SWIPE_MIN = 24;
 /** How much farther a swipe goes for each arrow after the first. Lower is more sensitive. */
-const SWIPE_STEP = 110;
+export const SWIPE_STEP = 110;
 /** Arrows after the first that a slow TV hasn't got to by then are dropped, so it doesn't go on after the finger lifts. */
 const STEP_EXPIRES_MS = 500;
 const DOT = 96;

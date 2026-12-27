@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import art from '../mascot/art';
 import { Mascot } from '../mascot/Mascot';
 import type { MascotState } from '../mascot/useMascot';
-import { SwipePad, type Practice } from '../remote/SwipePad';
+import { SWIPE_MIN, SWIPE_STEP, SwipePad, type Practice } from '../remote/SwipePad';
 import { useAppIcon } from '../settings/preferences';
 import type { IconName } from '../ui/Icon';
 import { MATERIAL_SYMBOLS } from '../ui/materialSymbols';
@@ -74,7 +74,8 @@ function Hint({ id, on, width, color }: { id: LessonId; on: boolean; width: numb
     return () => cancelAnimation(time);
   }, [id, time]);
 
-  const reach = id === 'swipe' ? 44 : id === 'farther' ? Math.min(150, width / 2 - TIP) : 0;
+  // Half the way it goes. Never too short to pass its own lesson.
+  const reach = id === 'swipe' ? 44 : id === 'farther' ? Math.max((SWIPE_MIN + SWIPE_STEP) / 2 + 8, Math.min(150, width / 2 - TIP)) : 0;
   const lifts = id === 'tap' ? 0.4 : id === 'hold' ? 0.8 : 0.75;
   const tip = useAnimatedStyle(() => {
     const t = time.value;
@@ -101,7 +102,7 @@ function Hint({ id, on, width, color }: { id: LessonId; on: boolean; width: numb
 }
 
 const styles = StyleSheet.create({
-  stage: { flex: 1, minHeight: 180, borderRadius: 36, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  stage: { flex: 1, borderRadius: 36, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
   // Below the mascot: on it, the finger would seem to press one of the buttons in its smile.
   hint: { position: 'absolute', left: 0, right: 0, bottom: '12%', height: TIP, alignItems: 'center' },

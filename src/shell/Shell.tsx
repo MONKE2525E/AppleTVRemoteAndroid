@@ -125,7 +125,8 @@ export function Shell() {
     return place({ ...area, height: room < 120 ? area.height : Math.min(area.height, room) });
   };
   const screen: Panel | 'type' | null = side ? (entry.open ? 'type' : beside) : page;
-  const covered = !side && (page !== null || panel !== null);
+  // The tour has a touchpad of its own, and a screen reader must not mistake the one that works the TV for it.
+  const covered = (!side && (page !== null || panel !== null)) || screen === 'tour';
 
   return (
     <View style={styles.root}>

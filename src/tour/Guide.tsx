@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useColors } from '../theme/theme';
 import { Text } from '../ui/Text';
@@ -21,7 +21,7 @@ interface GuideProps {
 export function Guide({ stage, step, title, body, progress, row, children }: GuideProps) {
   return (
     <View style={[styles.guide, row && styles.row]}>
-      <View style={styles.stage}>{stage}</View>
+      <View style={[styles.stage, row && styles.low]}>{stage}</View>
       {/* Turning the phone makes new words, which would otherwise keep the width they had. */}
       <GuideWords key={row ? 'beside' : 'below'} step={step} title={title} body={body} progress={progress} centred={row} style={row ? styles.half : styles.below}>{children}</GuideWords>
     </View>
@@ -29,8 +29,11 @@ export function Guide({ stage, step, title, body, progress, row, children }: Gui
 }
 
 export function GuideWords({ step, title, body, progress, centred, style, children }: Omit<GuideProps, 'stage' | 'row'> & { centred?: boolean; style?: object }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // The view stays from step to step, and with large text it may have been scrolled to its buttons.
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [step]);
   return (
-    <ScrollView style={style} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+    <ScrollView ref={scroll} style={style} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
       <View style={[styles.words, centred && styles.centred]} accessibilityLiveRegion="polite">
         <Appear id={step}>
           <Text variant="display" accessibilityRole="header">{title}</Text>
@@ -62,6 +65,7 @@ const styles = StyleSheet.create({
   guide: { flex: 1, paddingTop: 8, paddingBottom: 12, paddingHorizontal: 16, gap: 24 },
   row: { flexDirection: 'row' },
   stage: { flex: 1, minHeight: 180 },
+  low: { minHeight: 0 },
   half: { flex: 1 },
   below: { flexGrow: 0, flexShrink: 1 },
   content: { flexGrow: 1, gap: 24 },

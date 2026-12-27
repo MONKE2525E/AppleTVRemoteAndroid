@@ -98,6 +98,23 @@ test('a new install explains before each prompt, and denying does not block', as
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test('a step is left once, however many taps arrive before it is gone', async () => {
+  const tree = await launch();
+  const twice = async (first: string, second = first) => {
+    const [a, b] = [first, second].map(label => tree.root.findAll(node => node.props?.accessibilityLabel === label && typeof node.props.onPress === 'function')[0]);
+    await act(async () => { a.props.onPress(); b.props.onPress(); });
+  };
+  await twice('Show me around', 'Skip the tour');
+  expect(text(tree)).toContain('Tap to select');
+  await twice('Skip the tour');
+  expect(text(tree)).toContain('Let me find your TV');
+  await press(tree, 'Not now');
+  await press(tree, 'Not now');
+  await twice("Don't share", 'Share');
+  expect(prefs.analyticsConsent).toBe('denied');
+  expect(text(tree)).toContain('Find my TV');
+});
+
 test('back on the last step opens the app instead of asking again', async () => {
   const tree = await launch();
   for (const label of ['Skip the tour', 'Not now', 'Not now', 'Share']) await press(tree, label);
