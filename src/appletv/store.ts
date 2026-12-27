@@ -9,6 +9,7 @@ import type {
 } from './types';
 
 export interface AppleTVState {
+  /** Saved on the phone until forgotten. Native owns the list. */
   devices: AppleTVDeviceInfo[];
   discovered: AppleTVDeviceInfo[];
   /** Everything on the network that can be sent sound. Here `paired` says whether it would accept it. */
@@ -195,15 +196,7 @@ class AppleTVStore {
     const devices = this.state.devices.filter(d => d.id !== deviceId);
     const current = this.state.connection.state === 'connected' ? this.state.connection.device : null;
     if (current?.id === deviceId) {
-      const next = devices[0];
-      this.set({
-        devices,
-        connection: next
-          ? { state: 'connected', device: next, airplayPaired: true }
-          : { state: 'disconnected' },
-        playback: next ? this.state.playback : null,
-        apps: [],
-      });
+      this.set({ devices, connection: { state: 'disconnected' }, playback: null, apps: [] });
       return;
     }
     const failed = this.state.connection.state === 'failed' ? this.state.connection.device : null;

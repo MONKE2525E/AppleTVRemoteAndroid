@@ -38,6 +38,11 @@ function cancellableAttempt(run: () => Promise<unknown>): Promise<void> {
 // TEMP DEV-ONLY: native AppleTVService events must not clobber the painted
 // fake connected/playback state used for emulator UI work.
 if (!DEV_FAKE_UI) {
+  // Read before the first screen is drawn, so saved devices never have to appear.
+  appleTVStore.setDevices(NativeAppleTV.getSavedDevices() as AppleTVDeviceInfo[]);
+  emitter.addListener('savedDevicesChanged', (payload: Object) => {
+    appleTVStore.setDevices((payload as { devices: AppleTVDeviceInfo[] }).devices);
+  });
   emitter.addListener('commandError', (payload: Object) => {
     const error = payload as { operation: string; code: string };
     captureCommandError(error.operation, error);
@@ -99,6 +104,12 @@ export const appleTV = {
   stopDiscovery: () => {
     if (DEV_FAKE_UI) return;
     NativeAppleTV.stopDiscovery();
+  },
+
+  /** Checks the saved devices against the network once, for a new name or address. */
+  refreshSavedDevices: () => {
+    if (DEV_FAKE_UI) return;
+    NativeAppleTV.refreshSavedDevices();
   },
 
   startPairing: (deviceId: string) => {

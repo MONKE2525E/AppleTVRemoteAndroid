@@ -23,7 +23,7 @@ import dev.atvremote.protocol.googletv.GoogleTvIdentity
 import dev.atvremote.protocol.googletv.GoogleTvLinkException
 import dev.atvremote.protocol.googletv.GoogleTvPairing
 import dev.atvremote.protocol.googletv.GoogleTvRemote
-import dev.atvremote.protocol.hap.HapException
+import dev.atvremote.protocol.hap.HapIdentityException
 import dev.atvremote.protocol.companion.MediaCapabilities
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
@@ -114,9 +114,21 @@ class AppleTVController(
 
     fun isPaired(device: AppleTvDevice): Boolean = store.hasCredentials(device)
 
+    /** Keeps a device that was connected or paired until the user forgets it. */
+    private fun remember(device: AppleTvDevice) {
+        if (store.saved.remember(device)) publishSaved()
+    }
+
+    /** It is also the one to reconnect to. */
+    private fun rememberConnected(device: AppleTvDevice) {
+        store.saveLastDevice(device)
+        remember(device)
+    }
+
     /** Resends `paired` after stored credentials change. */
     private fun republishPairing(deviceKey: String) {
         if (listedDevices.isNotEmpty()) listener?.onDevicesChanged(listedDevices, receivers)
+        publishSaved()
         attempts.locked {
             val state = connectionState
             if (state is ConnectionState.Failed && state.device?.credentialKey == deviceKey) publishConnection(state)
@@ -134,6 +146,7 @@ class AppleTVController(
     private val textFocusGate = TextFocusGate()
 
     private var discoveryJob: Job? = null
+    private var refreshJob: Job? = null
     private var nowPlayingJob: Job? = null
 
     private var pairingClient: CompanionClient? = null
@@ -165,101 +178,142 @@ class AppleTVController(
     // ----------------------------------------------------------- discovery
 
     fun startDiscovery() {
+        // It would keep this scan waiting.
+        refreshJob?.cancel()
         discoveryJob?.cancel()
         discoveryJob = scope.launch {
             val results = ConcurrentHashMap<String, AppleTvDevice>()
             while (isActive) {
-                try {
-                    val fireResults = mutableMapOf<String, AppleTvDevice>()
-                    val certifiedAddresses = FireTvCertifiedAddresses()
-                    coroutineScope {
-                        val fireIdentities = FireTvIdentities(store::loadFireTvAlias, store::saveFireTvAlias) { store.loadFireTv(it) != null }
-                        val found: (AppleTvDevice) -> Unit = { discovered ->
-                            synchronized(results) {
-                                if (discovered.isFireTv) {
-                                    certifiedAddresses.record(discovered)
-                                    val device = fireIdentities.resolve(discovered)
-                                    val previous = fireResults[device.address] ?: results.values.firstOrNull { it.isFireTv && it.address == device.address }
-                                    val merged = mergeFireTvName(device, previous)
-                                    fireResults[device.address] = merged
-                                    results.values.filter { it.isFireTv && it.address == device.address }.forEach {
-                                        results.remove(it.credentialKey)
-                                        devicesById.remove(it.credentialKey, it)
-                                    }
-                                    devicesById[merged.credentialKey] = merged
-                                    results[merged.credentialKey] = merged
-                                    publishDevices(results.values.toList())
-                                } else {
-                                    devicesById[discovered.credentialKey] = discovered
-                                    results[discovered.credentialKey] = discovered
-                                    publishDevices(results.values.toList())
-                                }
-                            }
-                        }
-                        launch {
-                            try { discovery.scan(DISCOVERY_TIMEOUT_MS, found) }
-                            catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { Log.w(TAG, "Apple TV discovery failed", e) }
-                        }
-                        launch {
-                            coroutineScope {
-                                val multicastFound: (AppleTvDevice) -> Unit = { advertised ->
-                                    launch {
-                                        val certificate = try { probeFireTv(advertised.address, allowActivation = false) }
-                                        catch (e: CancellationException) { throw e }
-                                        catch (_: Exception) { null }
-                                        if (certificate != null) found(certificate)
-                                        found(advertised)
-                                    }
-                                }
-                                launch {
-                                    try { fireDiscovery.scan(DISCOVERY_TIMEOUT_MS, multicastFound) }
-                                    catch (e: CancellationException) { throw e }
-                                    catch (e: Exception) { Log.w(TAG, "Fire TV discovery failed", e) }
-                                }
-                                launch {
-                                    try { fireDialDiscovery.scan(DISCOVERY_TIMEOUT_MS, multicastFound) }
-                                    catch (e: CancellationException) { throw e }
-                                    catch (e: Exception) { Log.w(TAG, "Fire TV DIAL discovery failed", e) }
-                                }
-                                launch {
-                                    try {
-                                        delay(2000)
-                                        val foundAddresses = certifiedAddresses.snapshot()
-                                        fireSubnetDiscovery.scan(foundAddresses, found)
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (e: Exception) { Log.w(TAG, "Fire TV subnet discovery failed", e) }
-                                }
-                            }
-                            synchronized(results) {
-                                results.values.filter { it.isFireTv }.forEach { previous ->
-                                    results.remove(previous.credentialKey)
-                                    devicesById.remove(previous.credentialKey, previous)
-                                }
-                                fireResults.values.forEach { device ->
-                                    devicesById[device.credentialKey] = device
-                                    results[device.credentialKey] = device
-                                }
-                                publishDevices(results.values.toList())
-                            }
-                        }
-                        launch {
-                            try { rokuDiscovery.scan(3000, found) }
-                            catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { Log.w(TAG, "Roku discovery failed", e) }
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "discovery failed", e)
-                }
+                scan(results, ::publishDevices)
                 delay(750)
             }
         }
     }
 
+    /** Looks once for the saved devices, to pick up new names and addresses and those only known by their keys. */
+    fun refreshSavedDevices() {
+        if (discoveryJob?.isActive == true || refreshJob?.isActive == true || !store.saved.anyKnown()) return
+        refreshJob = scope.launch {
+            // A scan reports when it ends, so most devices show up after the short one.
+            for (timeoutMs in listOf(QUICK_SCAN_MS, DISCOVERY_TIMEOUT_MS)) {
+                scan(ConcurrentHashMap(), {}, timeoutMs, fireTv = store.saved.anyKnown("firetv:"), roku = store.saved.anyKnown("roku:"))
+            }
+        }
+    }
+
+    fun savedDevices(): List<AppleTvDevice> = store.saved.list()
+
+    private fun publishSaved() { listener?.onSavedDevicesChanged(savedDevices()) }
+
+    /** Keeps the saved list up to date with what discovery sees. */
+    private fun recognize(found: AppleTvDevice): AppleTvDevice {
+        val (device, changed) = store.saved.found(found)
+        if (changed) publishSaved()
+        return device
+    }
+
+    private suspend fun scan(
+        results: ConcurrentHashMap<String, AppleTvDevice>,
+        publish: (List<AppleTvDevice>) -> Unit,
+        timeoutMs: Long = DISCOVERY_TIMEOUT_MS,
+        fireTv: Boolean = true,
+        roku: Boolean = true,
+    ) {
+        try {
+            val fireResults = mutableMapOf<String, AppleTvDevice>()
+            val certifiedAddresses = FireTvCertifiedAddresses()
+            coroutineScope {
+                val fireIdentities = FireTvIdentities(store::loadFireTvAlias, store::saveFireTvAlias) { store.loadFireTv(it) != null || it in store.saved }
+                val found: (AppleTvDevice) -> Unit = { discovered ->
+                    synchronized(results) {
+                        if (discovered.isFireTv) {
+                            certifiedAddresses.record(discovered)
+                            val device = fireIdentities.resolve(discovered)
+                            val previous = fireResults[device.address] ?: results.values.firstOrNull { it.isFireTv && it.address == device.address }
+                            val merged = recognize(mergeFireTvName(device, previous))
+                            fireResults[device.address] = merged
+                            results.values.filter { it.isFireTv && it.address == device.address }.forEach {
+                                results.remove(it.credentialKey)
+                                devicesById.remove(it.credentialKey, it)
+                            }
+                            devicesById[merged.credentialKey] = merged
+                            results[merged.credentialKey] = merged
+                            publish(results.values.toList())
+                        } else {
+                            val device = recognize(discovered)
+                            devicesById[device.credentialKey] = device
+                            results[device.credentialKey] = device
+                            publish(results.values.toList())
+                        }
+                    }
+                }
+                launch {
+                    try { discovery.scan(timeoutMs, found) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { Log.w(TAG, "Apple TV discovery failed", e) }
+                }
+                if (fireTv) launch {
+                    coroutineScope {
+                        val multicastFound: (AppleTvDevice) -> Unit = { advertised ->
+                            launch {
+                                val certificate = try { probeFireTv(advertised.address, allowActivation = false) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { null }
+                                if (certificate != null) found(certificate)
+                                found(advertised)
+                            }
+                        }
+                        launch {
+                            try { fireDiscovery.scan(timeoutMs, multicastFound) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { Log.w(TAG, "Fire TV discovery failed", e) }
+                        }
+                        launch {
+                            try { fireDialDiscovery.scan(timeoutMs, multicastFound) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { Log.w(TAG, "Fire TV DIAL discovery failed", e) }
+                        }
+                        launch {
+                            try {
+                                delay(2000)
+                                val foundAddresses = certifiedAddresses.snapshot()
+                                fireSubnetDiscovery.scan(foundAddresses, found)
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { Log.w(TAG, "Fire TV subnet discovery failed", e) }
+                        }
+                    }
+                    synchronized(results) {
+                        results.values.filter { it.isFireTv }.forEach { previous ->
+                            results.remove(previous.credentialKey)
+                            devicesById.remove(previous.credentialKey, previous)
+                        }
+                        fireResults.values.forEach { device ->
+                            devicesById[device.credentialKey] = device
+                            results[device.credentialKey] = device
+                        }
+                        publish(results.values.toList())
+                    }
+                }
+                if (roku) launch {
+                    try { rokuDiscovery.scan(3000, found) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { Log.w(TAG, "Roku discovery failed", e) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "discovery failed", e)
+        }
+    }
+
     fun stopDiscovery() {
+        endDiscovery()
+        // It took over from this scan, perhaps before finding every saved device.
+        if (refreshJob?.isCancelled == true) refreshSavedDevices()
+    }
+
+    private fun endDiscovery() {
         discoveryJob?.cancel()
         discoveryJob = null
     }
@@ -270,7 +324,7 @@ class AppleTVController(
         val device = deviceFor(deviceId) ?: throw IllegalArgumentException("Unknown device $deviceId")
         if (device.isRoku || device.kind == DeviceKind.CAST) { connect(deviceId); return }
         if (device.isFireTv) {
-            stopDiscovery()
+            endDiscovery()
             closePairing()
             val candidate = FireTvRemote(device)
             candidate.startPairing()
@@ -279,7 +333,7 @@ class AppleTVController(
             return
         }
         if (device.isGoogleTv) {
-            stopDiscovery()
+            endDiscovery()
             closePairing()
             val identity = store.loadGoogleTvIdentity() ?: withContext(Dispatchers.Default) { GoogleTvIdentity.create() }.also(store::saveGoogleTvIdentity)
             val candidate = GoogleTvPairing(identity, device.address)
@@ -294,7 +348,7 @@ class AppleTVController(
             return
         }
         Log.i(TAG, "startPairing ${device.name} ${device.address}:${device.port} id=$deviceId")
-        stopDiscovery()
+        endDiscovery()
         closePairing()
         val client = CompanionClient(device.address, device.port, scope)
         pairingClient = client
@@ -318,6 +372,7 @@ class AppleTVController(
             require(device.credentialKey == deviceId) { "Pairing device changed" }
             val (token, certificate) = fire.completePairing(pin)
             store.saveFireTv(deviceId, token, certificate)
+            remember(device)
             republishPairing(deviceId)
             closePairing()
             try { connect(deviceId) } catch (e: ConnectCancelled) { Log.i(TAG, "Connect cancelled after pairing") }
@@ -331,6 +386,7 @@ class AppleTVController(
             require(device.credentialKey == deviceId) { "Pairing device changed" }
             try { google.finish(pin) } catch (e: Exception) { closePairing(); throw connectionFailure(e) }
             store.saveGoogleTvPaired(deviceId)
+            remember(device)
             republishPairing(deviceId)
             closePairing()
             try { connect(deviceId) } catch (e: ConnectCancelled) { Log.i(TAG, "Connect cancelled after pairing") }
@@ -347,6 +403,7 @@ class AppleTVController(
             throw connectionFailure(e)
         }
         store.saveCompanion(device.credentialKey, credentials)
+        remember(device)
         republishPairing(device.credentialKey)
         closePairing()
         try {
@@ -406,6 +463,8 @@ class AppleTVController(
             throw connectionFailure(e)
         }
         store.saveAirPlay(device.credentialKey, credentials)
+        // An Apple TV's sound has a code of its own. That alone does not make it a remote.
+        if (store.hasCredentials(device)) remember(device)
         republishPairing(device.credentialKey)
         val connects = connectAfterAirPlayPairing
         closeAirPlayPairing()
@@ -438,10 +497,13 @@ class AppleTVController(
 
     // -------------------------------------------------------- connection
 
+    /** The one to reconnect to, at the address discovery last saw it. */
+    private fun lastDevice(): AppleTvDevice? = store.loadLastDevice()?.let { store.saved.find(it.credentialKey) ?: it }
+
     private fun deviceFor(deviceId: String): AppleTvDevice? =
         devicesById[deviceId]
             ?: currentDevice?.takeIf { it.credentialKey == deviceId }
-            ?: store.loadLastDevice()?.takeIf { it.credentialKey == deviceId }
+            ?: (store.saved.find(deviceId) ?: store.loadLastDevice()?.takeIf { it.credentialKey == deviceId })
                 ?.also { devicesById[deviceId] = it }
 
     suspend fun transferPlayback(targetDeviceId: String) {
@@ -504,9 +566,12 @@ class AppleTVController(
         val network = readNetworkState(appContext)
         var seen = false
         try {
-            val saved = store.loadLastDevice()?.credentialKey == deviceId
-            if (isWrongNetwork(network, device.address, saved, store.isRouted(deviceId))) {
-                throw ConnectFailure(ConnectCode.WRONG_NETWORK)
+            if (isWrongNetwork(network, device.address, deviceId in store.saved, store.isRouted(deviceId))) {
+                // A new router can also have moved the TV to other addresses.
+                if (network.hasLan) attempts.commit { publishConnection(ConnectionState.Connecting(device)) }
+                devicesById[deviceId] = (if (network.hasLan) refresher.find(device) else null)
+                    ?: throw ConnectFailure(ConnectCode.WRONG_NETWORK)
+                seen = true
             }
             retryConnection(
                 // Saved ports and addresses can change while the app is closed.
@@ -520,15 +585,22 @@ class AppleTVController(
             ) {
                 try { connectDevice(deviceId) }
                 catch (e: CancellationException) { throw e }
+                // Its address may belong to another TV by now.
+                catch (e: HapIdentityException) { throw WrongDeviceException(e) }
                 catch (e: Exception) { throw vpnConnectionFailure(e, vpnIsDefault()) }
             }
             // A VPN hides the real route, so it proves nothing about the home network.
-            if (!network.vpnActive) store.setRouted(deviceId, isOffSubnet(deviceFor(deviceId)?.address ?: device.address, network.subnets))
+            if (!network.vpnActive) attempts.commit {
+                store.setRouted(deviceId, isOffSubnet(deviceFor(deviceId)?.address ?: device.address, network.subnets))
+            }
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
-            if (e is FireTvAuthenticationException) { store.forgetDevice(deviceId); republishPairing(deviceId) }
-            val stale = e !is ConnectFailure && (e is HapException || e is GoogleTvAuthenticationException ||
-                (device.isGoogleTv && !store.hasCredentials(device)) || e is FireTvAuthenticationException ||
+            val rejected = isPairingRejected(e)
+            if (rejected) { store.forgetRejectedKey(device); republishPairing(deviceId) }
+            // Discovery just saw it at that address, so it is the right one and has been reset.
+            val reset = seen && e is WrongDeviceException && e.cause is HapIdentityException
+            val stale = e !is ConnectFailure && (rejected || reset || e is GoogleTvAuthenticationException ||
+                (device.isGoogleTv && !store.hasCredentials(device)) ||
                 (device.isFireTv && store.loadFireTv(deviceId) == null) ||
                 (device.kind == DeviceKind.APPLE_TV && store.loadCompanion(deviceId) == null))
             val failure = connectFailure(e, stale)
@@ -593,7 +665,7 @@ class AppleTVController(
             attempts.commit {
                 remote = r
                 currentDevice = device
-                store.saveLastDevice(device)
+                rememberConnected(device)
                 reconnectCount = 0
                 publishConnection(ConnectionState.Connected(device, store.isAirPlayPaired(device.credentialKey)))
                 startNowPlaying(device)
@@ -604,11 +676,6 @@ class AppleTVController(
             runCatching { r.close() }
             if (e is CancellationException) throw e
             if (remote === r) remote = null
-            // Pair-verify only fails when the stored credentials are no
-            // longer accepted (pairing removed on the TV) -- drop them so
-            // the next attempt pairs fresh instead of failing forever.
-            val stale = e is HapException
-            if (stale) { store.forgetDevice(device.credentialKey); republishPairing(device.credentialKey) }
             throw e
         }
     }
@@ -630,7 +697,7 @@ class AppleTVController(
             }
             attempts.commit {
                 currentDevice = device
-                store.saveLastDevice(device)
+                rememberConnected(device)
                 lastCapabilities = MediaCapabilities(play = true, pause = true, nextTrack = true, previousTrack = true, volume = true)
                 listener?.onCapabilitiesChanged(lastCapabilities!!)
                 publishConnection(ConnectionState.Connected(device, true))
@@ -659,7 +726,7 @@ class AppleTVController(
             closeOnCancellation({ session.close() }) { session.connect() }
             attempts.commit {
                 currentDevice = device
-                store.saveLastDevice(device)
+                rememberConnected(device)
                 lastCapabilities = session.capabilities
                 listener?.onCapabilitiesChanged(session.capabilities)
                 publishConnection(ConnectionState.Connected(device, true))
@@ -696,7 +763,7 @@ class AppleTVController(
             closeSessions()
             fireTv = candidate
             currentDevice = device
-            store.saveLastDevice(device)
+            rememberConnected(device)
             lastCapabilities = MediaCapabilities(play = true, pause = true, volume = volume)
             listener?.onCapabilitiesChanged(lastCapabilities!!)
             publishConnection(ConnectionState.Connected(device, true))
@@ -717,7 +784,7 @@ class AppleTVController(
                 if (!quiet) {
                     val named = device.copy(model = candidate.model ?: device.model)
                     currentDevice = named
-                    store.saveLastDevice(named)
+                    rememberConnected(named)
                     lastCapabilities = MediaCapabilities(play = true, pause = true, volume = true)
                     listener?.onCapabilitiesChanged(lastCapabilities!!)
                     publishConnection(ConnectionState.Connected(named, true))
@@ -770,14 +837,14 @@ class AppleTVController(
         rokuControlFailure(info.controlMode)?.let { throw ConnectFailure(it) }
         val verified = info.device
         // Another Roku may have taken over the saved address.
-        if (verified.credentialKey != device.credentialKey) throw IOException("A different device answered")
+        if (verified.credentialKey != device.credentialKey) throw WrongDeviceException()
         attempts.commit {
             closeSessions()
             volumeBeforeMute = null
             rokuMuted = false
             roku = candidate
             currentDevice = verified
-            store.saveLastDevice(verified)
+            rememberConnected(verified)
             lastCapabilities = MediaCapabilities(play = true, pause = true, volume = true)
             listener?.onCapabilitiesChanged(lastCapabilities!!)
             publishConnection(ConnectionState.Connected(verified, true, candidate.sessionId))
@@ -913,6 +980,7 @@ class AppleTVController(
         val shown = (state as? ConnectionState.Failed)?.device ?: (state as? ConnectionState.Connecting)?.device
         if (listOfNotNull(currentDevice, shown, store.loadLastDevice()).any { it.credentialKey == key }) disconnect()
         store.forgetDevice(key)
+        devicesById.remove(key)
         republishPairing(key)
     }
 
@@ -928,7 +996,7 @@ class AppleTVController(
             // Foregrounding should not wait for a dropped session's long backoff.
             autoReconnectJob?.cancel()
         }
-        val device = store.loadLastDevice() ?: return
+        val device = lastDevice() ?: return
         devicesById[device.credentialKey] = device
         currentDevice = device
         publishConnection(ConnectionState.Connecting(device))
@@ -952,7 +1020,7 @@ class AppleTVController(
 
     fun snapshotConnection(): ConnectionState {
         if (userCancelled || connectionState != ConnectionState.Disconnected) return connectionState
-        val last = store.loadLastDevice() ?: return ConnectionState.Disconnected
+        val last = lastDevice() ?: return ConnectionState.Disconnected
         return ConnectionState.Connecting(last)
     }
 
@@ -986,7 +1054,7 @@ class AppleTVController(
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "now-playing tunnel failed", e)
-                    if (e is HapException) {
+                    if (isPairingRejected(e)) {
                         store.forgetAirPlay(device.credentialKey)
                         republishPairing(device.credentialKey)
                         publishConnection(ConnectionState.Connected(device, false))
@@ -1074,7 +1142,7 @@ class AppleTVController(
 
     /** Throws the published connection failure, so the command reports the same code. */
     private suspend fun reconnect(): AppleTvRemote? {
-        val device = currentDevice ?: store.loadLastDevice() ?: return null
+        val device = currentDevice ?: lastDevice() ?: return null
         if (userCancelled) return null
         reconnectCount++
         attempt(device.credentialKey, preempt = false)
@@ -1184,7 +1252,7 @@ class AppleTVController(
             if (fireTv === remote && device != null) {
                 fireTv = null
                 val stale = e is FireTvAuthenticationException
-                if (stale) { store.forgetDevice(device.credentialKey); republishPairing(device.credentialKey) }
+                if (stale) { store.forgetRejectedKey(device); republishPairing(device.credentialKey) }
                 val failure = connectFailure(e, stale)
                 publishConnection(ConnectionState.Failed(device, withoutAddresses(failure.message), stale, !stale, failureCode(failure)))
             }
@@ -1443,6 +1511,7 @@ class AppleTVController(
     fun shutdown() {
         textFocusGate.clear()
         discoveryJob?.cancel()
+        refreshJob?.cancel()
         autoReconnectJob?.cancel()
         nowPlayingJob?.cancel()
         remote?.onDisconnect = null
@@ -1462,6 +1531,7 @@ class AppleTVController(
         const val TAG = "AppleTVController"
         val AUDIO_KINDS = setOf(DeviceKind.HOMEPOD, DeviceKind.AIRPLAY, DeviceKind.APPLE_TV, DeviceKind.CAST)
         const val DISCOVERY_TIMEOUT_MS = 10_000L
+        const val QUICK_SCAN_MS = 3_000L
         // Ap2Session's own AIRPLAY_PORT constant is private; 7000 is the
         // fixed AirPlay control port and is what upstream's app module uses
         // directly for the same reason.

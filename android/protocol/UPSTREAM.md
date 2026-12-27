@@ -71,3 +71,11 @@ fake transport tests without opening sockets. Retain this patch when re-vendorin
 until upstream covers these cases.
 An activity check before sending also prevents an already cancelled caller from
 writing a new command.
+
+## Telling a refused pairing from a busy device
+
+Pair-verify reports three things apart that used to be one `HapException`. `HapError.AUTHENTICATION`
+means the device refused the credentials; `AirPlayAuth.verify` also sets it for HTTP 401 and 403.
+`HapIdentityException` means another device answered. Anything else, such as HTTP 503 or a back-off
+error, says nothing about the credentials. The integration layer deletes a pairing only in the first case.
+Retain this patch when re-vendoring.

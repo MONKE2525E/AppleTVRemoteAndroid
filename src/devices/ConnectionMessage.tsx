@@ -5,7 +5,7 @@ import type { AppleTVDeviceInfo, ConnectionState } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
 import { RokuControlGuide } from '../components/RokuControlGuide';
-import { openPanel, usePanel } from '../shell/panels';
+import { openPairing, openPanel, usePanel } from '../shell/panels';
 import { useColors, useStyles, type Colors } from '../theme/theme';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
@@ -13,7 +13,7 @@ import { Spinner } from '../ui/Spinner';
 import { Text } from '../ui/Text';
 
 type Failed = Extract<ConnectionState, { state: 'failed' }>;
-type Busy = 'retry' | 'forget' | 'leave' | null;
+type Busy = 'retry' | 'leave' | null;
 
 /** What fills the remote's touchpad while no device is connected. */
 export function ConnectionMessage({ connection, compact }: { connection: ConnectionState; compact: boolean }) {
@@ -76,7 +76,8 @@ function FailedMessage({ connection, compact, busy, setBusy, actionError, setAct
   const wrongNetwork = code === 'WRONG_NETWORK';
   const stale = connection.stalePairing || code === 'STALE_PAIRING';
   const rokuCode = device && isRokuControlCode(code) ? code : null;
-  const canRetry = !wrongNetwork && (canWake || code === 'UNREACHABLE' || code === 'VPN' || code === 'OTHER');
+  // A Google TV that is starting up looks like one that forgot this phone, and its pairing is kept.
+  const canRetry = !wrongNetwork && (canWake || (stale && device?.paired) || code === 'UNREACHABLE' || code === 'VPN' || code === 'OTHER');
   const noun = deviceNoun(device);
 
   const retry = async (target: AppleTVDeviceInfo) => {
@@ -109,18 +110,6 @@ function FailedMessage({ connection, compact, busy, setBusy, actionError, setAct
     }
   };
 
-  const pairAgain = async (target: AppleTVDeviceInfo) => {
-    setBusy('forget');
-    try {
-      await commands.forgetDevice(target.id);
-      openPanel('add');
-    } catch (e) {
-      setActionError(plainMessage(e, `Could not forget this ${noun}.`));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const title = !device
     ? "Couldn't connect"
     : rokuCode
@@ -147,7 +136,7 @@ function FailedMessage({ connection, compact, busy, setBusy, actionError, setAct
             <Button label="Try again" kind="filled" small={compact} busy={busy === 'retry'} disabled={busy !== null} onPress={() => void retry(device)} />
           ) : null}
           {stale && device ? (
-            <Button label="Forget and pair again" small={compact} busy={busy === 'forget'} disabled={busy !== null} onPress={() => void pairAgain(device)} />
+            <Button label="Pair again" kind={canRetry ? undefined : 'filled'} small={compact} disabled={busy !== null} onPress={() => openPairing(device)} />
           ) : null}
           <Button label="Devices" small={compact} busy={busy === 'leave'} disabled={busy !== null} onPress={() => void chooseAnother()} />
         </>

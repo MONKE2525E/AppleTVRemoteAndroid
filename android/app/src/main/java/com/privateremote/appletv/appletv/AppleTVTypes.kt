@@ -27,6 +27,7 @@ interface AppleTVListener {
     fun onCommandError(operation: String, code: String) {}
     /** [receivers] can be sent sound. A TV that is also in [devices] has one for each system it supports. */
     fun onDevicesChanged(devices: List<AppleTvDevice>, receivers: List<AppleTvDevice>) {}
+    fun onSavedDevicesChanged(devices: List<AppleTvDevice>) {}
     fun onConnectionChanged(state: ConnectionState) {}
     fun onPlaybackChanged(playback: NowPlaying?) {}
     /** Speakers only: 0 to 1, or null when not known. */

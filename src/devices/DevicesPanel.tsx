@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { kindLabel } from '../appletv/deviceKinds';
@@ -6,7 +6,7 @@ import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
 import { ForgetDialog } from '../components/ForgetDialog';
 import { DeviceIcon } from '../components/icons/DeviceIcons';
-import { closePanels, openPanel } from '../shell/panels';
+import { closePanels, openPanel, usePanel } from '../shell/panels';
 import { phoneAudioSupported, usePhoneAudio } from '../speakers/phoneAudio';
 import { useColors } from '../theme/theme';
 import { Icon } from '../ui/Icon';
@@ -22,6 +22,12 @@ export function DevicesPanel({ onBack, inSheet = false }: { onBack?: () => void;
   const insets = useSafeAreaInsets();
   const [forgetting, setForgetting] = useState<AppleTVDeviceInfo | null>(null);
   const currentId = connection.state === 'disconnected' ? null : connection.device?.id;
+
+  // The list is there already. This only picks up new names and addresses.
+  const panel = usePanel();
+  // A sheet keeps its contents after it closes.
+  const shown = !inSheet || panel === 'devices';
+  useEffect(() => { if (shown) commands.refreshSavedDevices(); }, [commands, shown]);
 
   const choose = (device: AppleTVDeviceInfo) => {
     closePanels();

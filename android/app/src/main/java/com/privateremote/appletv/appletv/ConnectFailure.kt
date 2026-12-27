@@ -3,6 +3,9 @@ package com.privateremote.appletv.appletv
 import dev.atvremote.protocol.cast.CastUnsupportedException
 import dev.atvremote.protocol.companion.ProtocolException
 import dev.atvremote.protocol.googletv.GoogleTvLinkException
+import dev.atvremote.protocol.hap.HapCodeRequiredException
+import dev.atvremote.protocol.hap.HapError
+import dev.atvremote.protocol.hap.HapException
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -28,6 +31,17 @@ internal class ConnectFailure(val code: ConnectCode, cause: Throwable? = null) :
 private fun isUnreachable(error: Throwable): Boolean =
     error is SocketTimeoutException || error is ConnectException || error is NoRouteToHostException ||
         error is TimeoutCancellationException
+
+/** Another device answered at the saved address, so the connection has to look for the right one. */
+internal class WrongDeviceException(cause: Throwable? = null) : IOException("A different device answered", cause)
+
+/**
+ * Whether the device itself said it does not accept this phone's keys. A device that is starting up,
+ * busy or limiting attempts fails the same handshake in other ways, and still has the pairing.
+ */
+internal fun isPairingRejected(error: Throwable): Boolean =
+    error is FireTvAuthenticationException || error is HapCodeRequiredException ||
+        error is HapException && error.error == HapError.AUTHENTICATION
 
 /** What a finished connection attempt reports. VPN failures keep their own type and advice. */
 internal fun connectFailure(error: Exception, stalePairing: Boolean): Exception = when {

@@ -96,7 +96,7 @@ export function failureMessage(code: FailureCode | string | undefined, device: A
   if (code === 'WRONG_NETWORK') return `Your ${noun} isn't on this Wi-Fi network.`;
   if (code === 'UNREACHABLE') return unreachable;
   if (code === 'VPN') return `A VPN on this phone may be blocking your ${noun}. Turn it off or exclude this app, then try again.`;
-  if (code === 'STALE_PAIRING') return 'This pairing no longer works. Forget it, then pair again.';
+  if (code === 'STALE_PAIRING') return 'This pairing no longer works. Pair again to keep using it.';
   if (code === 'ROKU_CONTROL_DISABLED') return 'Your Roku is blocking control from phones.';
   if (code === 'ROKU_CONTROL_LIMITED') return 'Your Roku only allows limited control from phones.';
   return plainMessage(error, unreachable);

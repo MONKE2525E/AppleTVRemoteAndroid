@@ -11,6 +11,9 @@ open class HapException(message: String, val error: HapError? = null) : Exceptio
 /** The device wants to be paired with a code first. */
 class HapCodeRequiredException(message: String) : HapException(message)
 
+/** The answer came from a device with another identity than the one these credentials are for. */
+class HapIdentityException(message: String) : HapException(message)
+
 /**
  * Transport-agnostic HAP pair-setup and pair-verify.
  *
@@ -187,13 +190,13 @@ class PairVerifySession(private val credentials: Credentials) : SessionKeyDerive
         val signature = tlv[TlvValue.SIGNATURE] ?: throw HapException("missing signature")
 
         if (!identifier.contentEquals(credentials.atvId)) {
-            throw HapException("device identity mismatch — credentials are for another device")
+            throw HapIdentityException("device identity mismatch — credentials are for another device")
         }
         if (!Crypto.ed25519Verify(
                 credentials.ltpk, serverPublic + identifier + publicKey, signature
             )
         ) {
-            throw HapException("device signature invalid during verify")
+            throw HapIdentityException("device signature invalid during verify")
         }
 
         val ourSignature = Crypto.ed25519Sign(

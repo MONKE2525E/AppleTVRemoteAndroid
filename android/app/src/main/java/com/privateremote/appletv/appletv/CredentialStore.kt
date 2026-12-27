@@ -7,18 +7,22 @@ import dev.atvremote.protocol.googletv.GoogleTvIdentity
 import dev.atvremote.protocol.hap.Credentials
 
 /**
- * Persists pairing credentials and the last-selected device identity in
+ * Persists pairing credentials, the saved devices and the last-selected device identity in
  * app-private SharedPreferences (`android:allowBackup="false"` at the
  * manifest level already excludes this file from Android auto-backup).
  * Values are opaque [AppleTvSecureStore] blobs — never plaintext.
  *
  * The last-device record is what lets [AppleTVService] restore a reconnect
  * intent after process death, independent of whether React Native is alive.
+ * Disconnecting clears it; the device itself stays in [saved].
  */
 class CredentialStore(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences("appletv_secure", Context.MODE_PRIVATE)
+
+    /** Every device the user has, which outlives both its keys and the connection. */
+    internal val saved = SavedDevices(prefs).also { it.startWith(loadLastDevice()) }
 
     // ------------------------------------------------------- Companion Link
 
@@ -101,11 +105,21 @@ class CredentialStore(context: Context) {
         prefs.edit().putBoolean("googletv:$deviceKey", true).apply()
     }
 
-    fun forgetDevice(deviceKey: String) {
-        prefs.edit().remove("firetv:$deviceKey").remove("googletv:$deviceKey").remove("routed:$deviceKey").apply()
-        forgetCompanion(deviceKey)
-        forgetAirPlay(deviceKey)
+    fun forgetFireTv(deviceKey: String) {
+        prefs.edit().remove("firetv:$deviceKey").apply()
     }
+
+    /** Drops the key this device no longer accepts. The device itself stays saved. */
+    fun forgetRejectedKey(device: AppleTvDevice) = when {
+        device.isFireTv -> forgetFireTv(device.credentialKey)
+        device.kind == DeviceKind.HOMEPOD || device.kind == DeviceKind.AIRPLAY -> forgetAirPlay(device.credentialKey)
+        device.kind == DeviceKind.APPLE_TV -> forgetCompanion(device.credentialKey)
+        // A Google TV refuses this phone the same way while it starts up, so that proves nothing.
+        else -> Unit
+    }
+
+    /** The user's own choice: the device and its keys are gone for good. */
+    fun forgetDevice(deviceKey: String) = saved.forget(deviceKey)
 
     /** Devices reached through a router, for which the same-subnet check does not apply. */
     fun isRouted(deviceKey: String): Boolean = prefs.getBoolean("routed:$deviceKey", false)

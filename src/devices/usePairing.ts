@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { codeLength, deviceNoun, errorCode, failureMessage, plainMessage } from '../appletv/deviceKinds';
 import type { AppleTVDeviceInfo } from '../appletv/types';
 import { useAppleTV } from '../appletv/useAppleTV';
+import { pairingTaken, usePairNext } from '../shell/panels';
 import { connectOrPair } from './connectOrPair';
 
 const SEARCH_MS = 2500;
@@ -16,7 +17,7 @@ export interface Rejection {
   message: string;
 }
 
-/** Discovery, pairing and connecting for a device that is not saved yet. */
+/** Discovery, pairing and connecting for a device that is not saved yet, or whose pairing stopped working. */
 export function usePairing(onDone: () => void) {
   const { devices, discovered, connection, commands } = useAppleTV();
   const [stage, setStage] = useState<PairingStage>({ kind: 'list' });
@@ -52,7 +53,7 @@ export function usePairing(onDone: () => void) {
     commands.startDiscovery();
   }, [commands]);
 
-  const pick = async (device: AppleTVDeviceInfo) => {
+  const pick = async (device: AppleTVDeviceInfo, pairAgain = false) => {
     if (picking.current) return;
     picking.current = true;
     setRejected(null);
@@ -71,7 +72,9 @@ export function usePairing(onDone: () => void) {
         }
         if (!alive()) return;
       }
-      const next = await connectOrPair(commands, device, false, alive);
+      const next = pairAgain
+        ? await commands.startPairing(device.id).then(() => 'pin' as const)
+        : await connectOrPair(commands, device, false, alive);
       if (!alive()) {
         if (next === 'pin') commands.cancelPairing(device.id);
         return;
@@ -94,6 +97,15 @@ export function usePairing(onDone: () => void) {
       if (alive()) setBusyId(null);
     }
   };
+
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  const pairNext = usePairNext();
+  useEffect(() => {
+    if (!pairNext) return;
+    pairingTaken();
+    void pickRef.current(pairNext, true);
+  }, [pairNext]);
 
   const submit = async (device: AppleTVDeviceInfo, code: string) => {
     if (submitting.current) return;

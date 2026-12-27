@@ -1,5 +1,10 @@
 package com.privateremote.appletv.appletv
 
+import dev.atvremote.protocol.googletv.GoogleTvAuthenticationException
+import dev.atvremote.protocol.hap.HapCodeRequiredException
+import dev.atvremote.protocol.hap.HapError
+import dev.atvremote.protocol.hap.HapException
+import dev.atvremote.protocol.hap.HapIdentityException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -53,6 +58,24 @@ class ConnectFailureTest {
             val clean = withoutAddresses(message)
             assertFalse(Regex("10\\.0|192\\.168|fe80").containsMatchIn(clean), clean)
         }
+    }
+
+    @Test fun `only a refusal by the device itself drops a pairing`() {
+        for (refusal in listOf(
+            FireTvAuthenticationException(),
+            HapCodeRequiredException("/pair-verify returned 470"),
+            HapException("credentials no longer recognised by the device", HapError.AUTHENTICATION),
+        )) assertTrue(isPairingRejected(refusal), refusal.toString())
+        for (trouble in listOf(
+            HapException("busy", HapError.BUSY),
+            HapException("wait and retry", HapError.BACK_OFF),
+            HapException("/pair-verify returned 503"),
+            HapIdentityException("another device"),
+            WrongDeviceException(),
+            GoogleTvAuthenticationException(),
+            SocketTimeoutException("timed out"),
+            ConnectException("refused"),
+        )) assertFalse(isPairingRejected(trouble), trouble.toString())
     }
 
     private fun subnet(address: String, prefix: Int) = Subnet(InetAddress.getByName(address) as Inet4Address, prefix)
