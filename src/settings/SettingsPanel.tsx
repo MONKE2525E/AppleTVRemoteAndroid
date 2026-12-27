@@ -137,6 +137,7 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
           <SegmentedRow label="Remote layout" value={inputMode} options={INPUT_MODES} onChange={setInputMode} />
           {layout.kind !== 'single' ? <SegmentedRow label="Remote side" value={remoteSide} options={SIDES} onChange={setRemoteSide} /> : null}
           <SwitchRow icon="mobile_vibrate" title="Haptics" on={haptics} onChange={setHapticsEnabled} />
+          <Row icon="swipe" title="How to use the swipe pad" detail="A short tour with your remote" onPress={() => openPanel('tour')} />
         </Section>
 
         <Section title="Permissions">

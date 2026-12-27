@@ -1,32 +1,45 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Linking, Platform, StyleSheet, View } from 'react-native';
 import { useAdaptiveLayout } from '../adaptive/useAdaptiveLayout';
 import { setAnalyticsEnabled } from '../analytics/analytics';
 import { markNotificationsAnswered } from '../appletv/PlaybackActivityPermission';
 import { requestPermission } from '../appletv/permissions';
+import { useMascot } from '../mascot/useMascot';
 import { useStyles, type Colors } from '../theme/theme';
+import { Guide, GuideWords } from '../tour/Guide';
+import { LESSONS, useLessons } from '../tour/lessons';
+import { Stage } from '../tour/Stage';
 import { Button } from '../ui/Button';
-import { Icon, type IconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
 import { Text } from '../ui/Text';
 import { Explainer } from './Explainer';
 import { PRIVACY_URL, TERMS_URL } from './links';
 import { completeOnboarding } from './state';
 
-type Step = 'welcome' | 'nearby' | 'notifications' | 'analytics';
+type Step = 'welcome' | 'tour' | 'nearby' | 'notifications' | 'analytics' | 'ready';
 
 function stepsFor(flow: 'full' | 'analytics'): Step[] {
   if (flow === 'analytics') return ['analytics'];
   // Nearby devices and notifications only have prompts from Android 13.
   const prompts = Platform.OS === 'android' && Number(Platform.Version) >= 33;
-  return prompts ? ['welcome', 'nearby', 'notifications', 'analytics'] : ['welcome', 'analytics'];
+  return prompts ? ['welcome', 'tour', 'nearby', 'notifications', 'analytics', 'ready'] : ['welcome', 'tour', 'analytics', 'ready'];
 }
+
+/** What the mascot says. It stays out of the analytics question, so that nobody shares to please it. */
+const WORDS = {
+  welcome: { title: "Hi, I'm your new remote", body: 'I work with the TVs and speakers on your Wi-Fi. Want to see how?' },
+  nearby: { title: 'Let me find your TV', body: 'Android will ask if I can look for devices on your Wi-Fi.' },
+  notifications: { title: 'Keep me on your lock screen', body: "I'll show playback buttons while something plays, and tell you about app updates." },
+  ready: { title: "That's it, we're ready", body: 'Pick your TV next. If you like buttons better than swiping, you can switch in Settings.' },
+};
 
 const SHARED = ['Crashes and errors', 'A few actions, like the type of device you connect to'];
 const KEPT = ['No device names or addresses', 'Nothing you type or watch'];
 
 export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDone: () => void }) {
   const styles = useStyles(makeStyles);
-  const { main } = useAdaptiveLayout();
+  const { kind, main, side } = useAdaptiveLayout();
+  const mascot = useMascot();
   const [steps] = useState(() => stepsFor(flow));
   const [index, setIndex] = useState(0);
   const busy = useRef(false);
@@ -36,13 +49,23 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
     // Back on the first step leaves the app, which answers nothing.
     if (index === 0) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setIndex(index - 1);
+      // By the last step everything has been answered.
+      if (step === 'ready') onDone();
+      else setIndex(index - 1);
       return true;
     });
     return () => subscription.remove();
-  }, [index]);
+  }, [index, step, onDone]);
 
-  const next = () => setIndex(index + 1);
+  const next = useCallback(() => setIndex(current => current + 1), []);
+  const { lesson, index: at, done, practice } = useLessons(mascot, step === 'tour', next);
+
+  useEffect(() => {
+    if (step === 'nearby') mascot.search();
+    else if (step === 'notifications') mascot.look(0.8, -0.6);
+    else mascot.rest();
+    if (step === 'welcome' || step === 'ready') mascot.cheer(500);
+  }, [step, mascot]);
 
   const ask = async (id: 'nearby' | 'notifications') => {
     if (busy.current) return;
@@ -66,51 +89,54 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
   const finish = (share: boolean) => {
     setAnalyticsEnabled(share);
     completeOnboarding();
-    onDone();
+    if (flow === 'full') next();
+    else onDone();
   };
 
-  const circle = (icon: IconName) => (
-    <View style={[styles.circle, styles.circleLarge]}><Icon name={icon} size={68} color="onPrimaryContainer" /></View>
-  );
-
-  if (step === 'welcome') {
-    // The three circles are 336dp wide at full size.
-    const scale = Math.min(1, (main.width - 48) / 336);
-    const round = (icon: IconName, size: number, iconSize: number, accent?: boolean) => (
-      <View style={[styles.circle, !accent && styles.circlePlain, { width: size * scale, height: size * scale, borderRadius: (size * scale) / 2 }]}>
-        <Icon name={icon} size={iconSize * scale} color={accent ? 'onPrimaryContainer' : 'onSurface'} />
+  if (step !== 'analytics') {
+    const { title, body } = step === 'tour' ? { title: lesson.title, body: done ? lesson.done : lesson.body } : WORDS[step];
+    const stage = (
+      <Stage
+        mascot={mascot}
+        badge={step === 'nearby' ? 'wifi_find' : step === 'notifications' ? 'notifications' : undefined}
+        practice={step === 'tour' ? practice : undefined}
+        hint={step === 'tour' ? lesson.id : undefined}
+        hinting={!done}
+      />
+    );
+    const words = {
+      step: step === 'tour' ? lesson.id : step,
+      title,
+      body,
+      progress: step === 'tour' ? { at: at + (done ? 1 : 0), of: LESSONS.length } : undefined,
+      children: step === 'welcome' ? (
+        <>
+          <Button label="Show me around" kind="filled" onPress={next} />
+          <Button label="Skip the tour" onPress={() => setIndex(index + 2)} />
+        </>
+      ) : step === 'tour' ? (
+        <Button label="Skip the tour" onPress={next} />
+      ) : step === 'ready' ? (
+        <Button label="Find my TV" kind="filled" onPress={onDone} />
+      ) : (
+        <>
+          <Button label="Allow" kind="filled" onPress={() => void ask(step)} />
+          <Button label="Not now" onPress={skip} />
+        </>
+      ),
+    };
+    const place = (rect: typeof main) => [styles.area, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }];
+    return (
+      <View style={styles.root}>
+        {side ? (
+          <>
+            <View style={[place(side), styles.inset]}>{stage}</View>
+            <View style={[place(main), styles.inset]}><GuideWords {...words} centred style={styles.flex} /></View>
+          </>
+        ) : (
+          <View style={place(main)}><Guide {...words} stage={stage} row={kind === 'short'} /></View>
+        )}
       </View>
-    );
-    return (
-      <Explainer
-        step={step}
-        title="TV Remote"
-        body="Control the TVs and speakers on your Wi-Fi."
-        art={<View style={styles.trio}>{round('tv', 88, 40)}{round('settings_remote', 132, 60, true)}{round('speaker', 88, 40)}</View>}
-      >
-        <Button label="Get started" kind="filled" onPress={next} />
-      </Explainer>
-    );
-  }
-  if (step === 'nearby') {
-    return (
-      <Explainer step={step} title="Find your TVs" body="Android asks before an app can look for devices on your Wi-Fi." art={circle('wifi_find')}>
-        <Button label="Allow" kind="filled" onPress={() => void ask('nearby')} />
-        <Button label="Not now" onPress={skip} />
-      </Explainer>
-    );
-  }
-  if (step === 'notifications') {
-    return (
-      <Explainer
-        step={step}
-        title="Control from the lock screen"
-        body="Notifications show playback buttons while something is playing. They also tell you about app updates."
-        art={circle('notifications')}
-      >
-        <Button label="Allow" kind="filled" onPress={() => void ask('notifications')} />
-        <Button label="Not now" onPress={skip} />
-      </Explainer>
     );
   }
   return (
@@ -143,10 +169,10 @@ export function Onboarding({ flow, onDone }: { flow: 'full' | 'analytics'; onDon
 }
 
 const makeStyles = (c: Colors) => StyleSheet.create({
-  trio: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  circle: { alignItems: 'center', justifyContent: 'center', backgroundColor: c.primaryContainer },
-  circlePlain: { backgroundColor: c.surfaceContainerHigh },
-  circleLarge: { width: 148, height: 148, borderRadius: 74 },
+  root: { flex: 1, backgroundColor: c.page },
+  area: { position: 'absolute' },
+  inset: { paddingTop: 8, paddingBottom: 12, paddingHorizontal: 16 },
+  flex: { flex: 1 },
   sees: { alignSelf: 'stretch', paddingHorizontal: 20, gap: 18 },
   see: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   line: { flex: 1 },

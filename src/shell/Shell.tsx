@@ -25,6 +25,7 @@ import { useStyles, type Colors } from '../theme/theme';
 import { PAGE_IN, PAGE_OUT } from '../ui/motion';
 import { PageHeader } from '../ui/Page';
 import { Sheet, useSheetMotion } from '../ui/Sheet';
+import { TourPanel } from '../tour/TourPanel';
 import { closePanel, closePanels, openPanel, usePanel, type Panel } from './panels';
 import { useKeyboardTop } from './useKeyboardTop';
 
@@ -105,6 +106,7 @@ export function Shell() {
     switch (which) {
       case 'settings': return <SettingsPanel onBack={closePanel} />;
       case 'colour': return <ColourPanel onBack={closePanel} />;
+      case 'tour': return <TourPanel onBack={closePanel} />;
       case 'diagnostics': return <DiagnosticsPanel onBack={closePanel} />;
       case 'add': return addPanel;
       case 'phoneAudio': return <PhoneAudioPanel onBack={closePanel} />;

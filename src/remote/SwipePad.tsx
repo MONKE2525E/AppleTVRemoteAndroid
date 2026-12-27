@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { runOnJS } from 'react-native-worklets';
 import { appleTV } from '../appletv/client';
 import type { RemoteButton } from '../appletv/types';
@@ -26,38 +26,59 @@ const ACTIONS = [
   { name: 'right', label: 'Right' },
 ];
 
+/** Takes the presses instead of the TV, for the tour. */
+export interface Practice {
+  /** `again` is an arrow after the first of the same touch, or one from a screen reader, which has no swipes to lengthen. */
+  press: (button: RemoteButton, again: boolean) => void;
+  hold: () => void;
+  /** Kept up to date with the finger. */
+  finger: { touch: SharedValue<number>; x: SharedValue<number>; y: SharedValue<number> };
+}
+
 /**
  * Tap to select, hold for a long select, swipe for an arrow, and swipe farther for more of the same. A dot shows where the finger is.
  * A swipe waits for `pull` to give up first, so opening the apps never also sends an arrow.
  */
-export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
+export function SwipePad({ pull, practice, color }: { pull?: ReturnType<typeof Gesture.Pan>; practice?: Practice; color?: string }) {
   const styles = useStyles(makeStyles);
-  const touch = useSharedValue(0);
-  const x = useSharedValue(0);
-  const y = useSharedValue(0);
+  const ownTouch = useSharedValue(0);
+  const ownX = useSharedValue(0);
+  const ownY = useSharedValue(0);
+  const { touch, x, y } = practice?.finger ?? { touch: ownTouch, x: ownX, y: ownY };
   const fromX = useSharedValue(0);
   const fromY = useSharedValue(0);
   const sideways = useSharedValue(false);
 
-  const press = useCallback((name: RemoteButton) => { appleTV.pressButton(name); }, []);
+  const press = useCallback((name: RemoteButton, again = false) => {
+    if (practice) practice.press(name, again);
+    else appleTV.pressButton(name);
+  }, [practice]);
 
   const sending = useRef<Promise<unknown>>(Promise.resolve());
-  const swipe = useCallback((name: RemoteButton) => { sending.current = appleTV.pressButton(name); }, []);
+  const swipe = useCallback((name: RemoteButton) => {
+    if (practice) practice.press(name, false);
+    else sending.current = appleTV.pressButton(name);
+  }, [practice]);
   /** Counts touches, so arrows still waiting from an earlier one can't follow what a newer one sends. */
   const touches = useRef(0);
   const newTouch = useCallback(() => { touches.current++; }, []);
   useEffect(() => newTouch, [newTouch]);
   const step = useCallback((name: RemoteButton) => {
+    if (practice) {
+      practice.press(name, true);
+      return;
+    }
     const expires = Date.now() + STEP_EXPIRES_MS;
     const mine = touches.current;
     sending.current = sending.current.then(() =>
       (touches.current === mine && Date.now() < expires ? appleTV.pressButton(name) : undefined));
-  }, []);
+  }, [practice]);
 
   const hold = useCallback(() => {
     triggerHaptic('heavy');
-    appleTV.holdButton('SELECT');
-  }, []);
+    if (practice) practice.hold();
+    else appleTV.holdButton('SELECT');
+  }, [practice]);
 
   const tap = Gesture.Tap()
     .maxDuration(ANY_DURATION)
@@ -154,11 +175,11 @@ export function SwipePad({ pull }: { pull?: ReturnType<typeof Gesture.Pan> }) {
           const { actionName } = event.nativeEvent;
           if (actionName === 'activate') press('SELECT');
           else if (actionName === 'longpress') hold();
-          else if (DIRECTIONS[actionName]) press(DIRECTIONS[actionName]);
+          else if (DIRECTIONS[actionName]) press(DIRECTIONS[actionName], true);
         }}
         style={StyleSheet.absoluteFill}
       >
-        <Animated.View pointerEvents="none" style={[styles.dot, dot]} />
+        <Animated.View pointerEvents="none" style={[styles.dot, color ? { backgroundColor: color } : null, dot]} />
       </View>
     </GestureDetector>
   );
