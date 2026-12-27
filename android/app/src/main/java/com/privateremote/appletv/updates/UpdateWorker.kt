@@ -11,7 +11,7 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.*
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.AppActivity
 import java.util.concurrent.TimeUnit
 
 class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
@@ -29,7 +29,7 @@ class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 } else if (store.notificationsEnabled && (android.os.Build.VERSION.SDK_INT < 33 ||
                     ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
                     manager.createNotificationChannel(NotificationChannel("app_updates", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tvremote://updates"), applicationContext, MainActivity::class.java)
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tvremote://updates"), applicationContext, AppActivity::class.java)
                     val pending = PendingIntent.getActivity(applicationContext, 102, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     manager.notify(102, NotificationCompat.Builder(applicationContext, "app_updates")
                         .setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("TV Remote ${release.versionName} is available")

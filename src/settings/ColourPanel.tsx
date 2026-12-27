@@ -4,6 +4,7 @@ import { useColors, useWallpaperPalettes } from '../theme/theme';
 import { Icon } from '../ui/Icon';
 import { Row, Section, SegmentedRow, SwitchRow, type Segment } from '../ui/List';
 import { Page } from '../ui/Page';
+import { AppIconRow } from './AppIconRow';
 import {
   SCHEME_NAMES, setMatchWallpaper, setSchemeName, setThemeMode, useMatchWallpaper, useSchemeName,
   useThemeMode, type SchemeName, type ThemeMode,
@@ -35,7 +36,7 @@ export function ColourPanel({ onBack }: { onBack: () => void }) {
   const palettes = useWallpaperPalettes();
   const matching = matchWallpaper && palettes !== null;
   return (
-    <Page title="Colour" onBack={onBack}>
+    <Page title="Appearance" onBack={onBack}>
       <Section>
         <SegmentedRow label="Theme" value={mode} options={MODES} onChange={setThemeMode} />
         {palettes ? (
@@ -62,6 +63,7 @@ export function ColourPanel({ onBack }: { onBack: () => void }) {
           );
         })}
       </Section>
+      <Section title="App icon"><AppIconRow /></Section>
     </Page>
   );
 }

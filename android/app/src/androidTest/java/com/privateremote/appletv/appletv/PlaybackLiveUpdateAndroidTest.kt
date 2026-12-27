@@ -11,7 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.media3.common.util.UnstableApi
 import androidx.test.platform.app.InstrumentationRegistry
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.AppActivity
 import dev.atvremote.protocol.discovery.AppleTvDevice
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
@@ -120,7 +120,7 @@ class PlaybackLiveUpdateAndroidTest {
             }
             try {
                 store.saveLastDevice(device)
-                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                context.startActivity(Intent(context, AppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 instrumentation.runOnMainSync { context.bindService(Intent(context, AppleTVService::class.java), connection, Context.BIND_AUTO_CREATE) }
                 assertTrue(bound.await(10, TimeUnit.SECONDS))
                 val c = binder!!.getController()

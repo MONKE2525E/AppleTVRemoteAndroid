@@ -60,7 +60,7 @@ eval "$(mise env -s bash)"
 ```sh
 npm install
 eval "$(mise env -s bash)"
-npx react-native run-android   # or: cd android && ./gradlew :app:installDebug
+npm run android   # or: cd android && ./gradlew :app:installDebug
 ```
 
 Builds and emulator launch have been verified. Pairing, audio control, playback
