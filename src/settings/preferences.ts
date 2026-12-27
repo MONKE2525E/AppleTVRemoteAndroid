@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { track } from '../analytics/analytics';
+import art from '../mascot/art';
 import NativeAppSettings from '../specs/NativeAppSettings';
 import { SCHEMES } from '../theme/schemes';
 
@@ -74,6 +75,13 @@ export const setSchemeName = colorScheme.set;
 const wallpaper = createPreference<'on' | 'off'>('matchWallpaper', ['on', 'off'], 'off');
 export const useMatchWallpaper = () => wallpaper.use() === 'on';
 export const setMatchWallpaper = (on: boolean) => wallpaper.set(on ? 'on' : 'off');
+
+export type AppIconName = keyof typeof art.colors;
+export const APP_ICON_NAMES = Object.keys(art.colors) as AppIconName[];
+/** AppIcon.kt reads this when the app leaves the screen. */
+const appIcon = createPreference<AppIconName>('appIcon', APP_ICON_NAMES, 'blue');
+export const useAppIcon = appIcon.use;
+export const setAppIcon = appIcon.set;
 
 /** Which side of a wide screen the remote's buttons sit on. */
 export type RemoteSide = 'left' | 'right';

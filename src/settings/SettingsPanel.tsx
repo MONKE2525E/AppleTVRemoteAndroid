@@ -158,7 +158,7 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
         <Section title="App">
           <Row
             icon="palette"
-            title="Colour"
+            title="Appearance"
             detail={matchWallpaper && palettes ? 'Matches wallpaper' : SCHEMES[scheme].name}
             onPress={() => openPanel('colour')}
           />

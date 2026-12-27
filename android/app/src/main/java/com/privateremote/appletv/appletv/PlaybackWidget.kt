@@ -7,7 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.AppActivity
 import com.privateremote.appletv.R
 import dev.atvremote.protocol.mrp.NowPlaying
 import dev.atvremote.protocol.mrp.PlaybackState
@@ -36,11 +36,11 @@ class PlaybackWidget : AppWidgetProvider() {
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val prefs = context.getSharedPreferences("playback_widget", Context.MODE_PRIVATE)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), flags)
+            val open = PendingIntent.getActivity(context, 0, Intent(context, AppActivity::class.java), flags)
             val active = prefs.getBoolean("active", false)
             val playing = prefs.getBoolean("playing", false)
             val action = if (active) PendingIntent.getActivity(context, 100,
-                Intent(context, MainActivity::class.java).setAction(ACTION_PLAY_PAUSE), flags) else open
+                Intent(context, AppActivity::class.java).setAction(ACTION_PLAY_PAUSE), flags) else open
             for (id in ids) {
                 val views = RemoteViews(context.packageName, R.layout.tv_playback_widget)
                 views.setTextViewText(R.id.widget_device, prefs.getString("device", "TV playback controls"))

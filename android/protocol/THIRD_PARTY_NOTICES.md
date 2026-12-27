@@ -85,7 +85,8 @@ device and do not imply endorsement.
 
 Source: https://github.com/google/material-design-icons
 
-The icons in `src/ui/materialSymbols.ts` are copied from Material Symbols
+The icons in `src/ui/materialSymbols.ts` and the play and pause symbol in
+`src/mascot/art.js` are copied from Material Symbols
 Rounded, which is licensed under the Apache License 2.0.
 
 ## Google Sans Flex

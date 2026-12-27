@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/app-icons.cjs. -->
 <resources>
-    <color name="ic_launcher_background">#3D3D3D</color>
+    <color name="ic_launcher_background">#b0c6ff</color>
+    <color name="ic_launcher_violet_background">#cfbdff</color>
+    <color name="ic_launcher_rose_background">#ffb1c3</color>
+    <color name="ic_launcher_ember_background">#ffb59a</color>
+    <color name="ic_launcher_teal_background">#7fe8d3</color>
 </resources>

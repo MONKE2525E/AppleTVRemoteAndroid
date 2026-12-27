@@ -33,23 +33,76 @@
       android:name=".MainApplication"
       android:label="@string/app_name"
       android:icon="@mipmap/ic_launcher"
-      android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="true"
       android:supportsRtl="true">
       <activity
-        android:name=".MainActivity"
+        android:name=".AppActivity"
         android:label="@string/app_name"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
+        android:exported="false" />
+
+      <!-- One launcher entry per app icon, and AppIcon turns on the chosen one. The first keeps the name
+           of the activity from versions up to 1.7.1, so its home screen shortcut survives the update.
+           Never remove an entry: someone using it would lose the app from their launcher. -->
+      <activity-alias
+        android:name=".MainActivity"
+        android:targetActivity=".AppActivity"
+        android:icon="@mipmap/ic_launcher"
+        android:enabled="true"
         android:exported="true">
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
-      </activity>
+      </activity-alias>
+      <activity-alias
+        android:name=".IconViolet"
+        android:targetActivity=".AppActivity"
+        android:icon="@mipmap/ic_launcher_violet"
+        android:enabled="false"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+      </activity-alias>
+      <activity-alias
+        android:name=".IconRose"
+        android:targetActivity=".AppActivity"
+        android:icon="@mipmap/ic_launcher_rose"
+        android:enabled="false"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+      </activity-alias>
+      <activity-alias
+        android:name=".IconEmber"
+        android:targetActivity=".AppActivity"
+        android:icon="@mipmap/ic_launcher_ember"
+        android:enabled="false"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+      </activity-alias>
+      <activity-alias
+        android:name=".IconTeal"
+        android:targetActivity=".AppActivity"
+        android:icon="@mipmap/ic_launcher_teal"
+        android:enabled="false"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+      </activity-alias>
 
       <!-- Opened from the notifications. Its own task, so it leaves whatever is open where it was. -->
       <activity

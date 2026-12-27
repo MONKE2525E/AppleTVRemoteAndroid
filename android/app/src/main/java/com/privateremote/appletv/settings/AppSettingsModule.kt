@@ -10,7 +10,7 @@ import android.telephony.TelephonyManager
 import java.util.Locale
 import com.facebook.react.bridge.Arguments
 import com.privateremote.appletv.BuildConfig
-import com.privateremote.appletv.MainActivity
+import com.privateremote.appletv.AppActivity
 import com.privateremote.appletv.MiniRemoteActivity
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -60,7 +60,7 @@ class AppSettingsModule(context: ReactApplicationContext) : NativeAppSettingsSpe
 
     override fun openApp() {
         val sheet = reactApplicationContext.currentActivity as? MiniRemoteActivity
-        launch(Intent(reactApplicationContext, MainActivity::class.java))
+        launch(Intent(reactApplicationContext, AppActivity::class.java))
         sheet?.runOnUiThread { sheet.finish() }
     }
 

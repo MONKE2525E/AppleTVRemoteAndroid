@@ -33,7 +33,7 @@ test('settings lists permissions, requests one, and persists the input mode', as
   expect(NativeAppSettings.setPreference).toHaveBeenCalledWith('inputMode', 'buttons');
   await act(async () => { control(tree, 'Clear saved apps and icons').props.onPress(); });
   expect(control(tree, 'Clear saved apps and icons')).toBeUndefined();
-  await act(async () => { control(tree, 'Colour, Blue').props.onPress(); });
+  await act(async () => { control(tree, 'Appearance, Blue').props.onPress(); });
   expect(openPanel).toHaveBeenCalledWith('colour');
   await act(async () => { setInputMode('swipe'); tree.unmount(); });
   jest.restoreAllMocks();
@@ -47,5 +47,16 @@ test('picking a colour turns wallpaper matching off', async () => {
   await act(async () => { other[0].props.onPress(); });
   expect(NativeAppSettings.setPreference).toHaveBeenCalledWith('matchWallpaper', 'off');
   expect(NativeAppSettings.setPreference).toHaveBeenCalledWith('colorScheme', expect.any(String));
+  await act(async () => { tree.unmount(); });
+});
+
+test('the app icon can be changed', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<ColourPanel onBack={() => {}} />); });
+  expect(control(tree, 'Blue icon').props.checked).toBe(true);
+  await act(async () => { control(tree, 'Rose icon').props.onPress(); });
+  expect(NativeAppSettings.setPreference).toHaveBeenCalledWith('appIcon', 'rose');
+  expect(control(tree, 'Rose icon').props.checked).toBe(true);
+  expect(control(tree, 'Blue icon').props.checked).toBe(false);
   await act(async () => { tree.unmount(); });
 });
